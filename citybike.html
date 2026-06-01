@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CityBike Spend Tracker</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #f5f5f5;
+      padding: 30px;
+      min-height: 100vh;
+    }
+    h1 {
+      font-size: 1.6rem;
+      color: #333;
+      margin-bottom: 6px;
+    }
+    .subtitle { color: #888; font-size: 0.92rem; margin-bottom: 20px; }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      margin-bottom: 20px;
+    }
+    label { display: block; font-size: 0.85rem; color: #555; margin-bottom: 4px; font-weight: 600; }
+    .form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+    .field { flex: 1; min-width: 130px; }
+    select, input {
+      width: 100%;
+      font-size: 1rem;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-family: inherit;
+    }
+    select:focus, input:focus { outline: none; border-color: #2196F3; }
+    button {
+      padding: 10px 28px;
+      font-size: 1rem;
+      background: #2196F3;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover { background: #1976D2; }
+
+    /* Totals */
+    .totals { display: flex; gap: 16px; flex-wrap: wrap; }
+    .total-box {
+      flex: 1;
+      min-width: 160px;
+      border-radius: 8px;
+      padding: 18px;
+      text-align: center;
+    }
+    .total-box .name { font-size: 0.9rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .total-box .amount { font-size: 1.8rem; font-weight: 700; margin-top: 6px; }
+    .willy { background: #E3F2FD; color: #1565C0; }
+    .aden  { background: #E8F5E9; color: #2E7D32; }
+    .grand { background: #333; color: #fff; }
+
+    /* History */
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eee; font-size: 0.95rem; }
+    th { color: #888; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    td.amt { text-align: right; font-variant-numeric: tabular-nums; }
+    .tag { padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+    .tag.willy { background: #E3F2FD; color: #1565C0; }
+    .tag.aden  { background: #E8F5E9; color: #2E7D32; }
+    .del {
+      background: none; border: none; color: #F44336;
+      cursor: pointer; font-size: 1.1rem; padding: 0 6px;
+    }
+    .del:hover { color: #c62828; }
+    .empty { color: #aaa; text-align: center; padding: 20px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🚲 CityBike Spend Tracker</h1>
+    <div class="subtitle">Track what Willy and Aden each spend on CityBike.</div>
+    <div class="form-row">
+      <div class="field">
+        <label for="person">Who</label>
+        <select id="person">
+          <option value="Willy">Willy</option>
+          <option value="Aden">Aden</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="amount">Cost ($)</label>
+        <input type="number" id="amount" placeholder="0.00" min="0" step="0.01">
+      </div>
+      <div class="field">
+        <label for="note">Note (optional)</label>
+        <input type="text" id="note" placeholder="e.g. day pass, ride to work">
+      </div>
+      <button onclick="addEntry()">Add</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="totals">
+      <div class="total-box willy">
+        <div class="name">Willy</div>
+        <div class="amount" id="total-willy">$0.00</div>
+      </div>
+      <div class="total-box aden">
+        <div class="name">Aden</div>
+        <div class="amount" id="total-aden">$0.00</div>
+      </div>
+      <div class="total-box grand">
+        <div class="name">Combined</div>
+        <div class="amount" id="total-grand">$0.00</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>Who</th><th>Note</th><th class="amt">Cost</th><th></th></tr>
+      </thead>
+      <tbody id="history"></tbody>
+    </table>
+    <div id="empty" class="empty">No charges yet — add one above.</div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'citybike-entries';
+    let entries = [];
+
+    function load() {
+      try {
+        entries = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch (e) {
+        entries = [];
+      }
+    }
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    }
+
+    function money(n) {
+      return '$' + n.toFixed(2);
+    }
+
+    function addEntry() {
+      const person = document.getElementById('person').value;
+      const amountEl = document.getElementById('amount');
+      const noteEl = document.getElementById('note');
+      const amount = parseFloat(amountEl.value);
+
+      if (isNaN(amount) || amount < 0) {
+        amountEl.focus();
+        return;
+      }
+
+      entries.push({ id: Date.now(), person, amount, note: noteEl.value.trim() });
+      save();
+      render();
+
+      amountEl.value = '';
+      noteEl.value = '';
+      amountEl.focus();
+    }
+
+    function deleteEntry(id) {
+      entries = entries.filter(e => e.id !== id);
+      save();
+      render();
+    }
+
+    function render() {
+      const history = document.getElementById('history');
+      const empty = document.getElementById('empty');
+      let willy = 0, aden = 0;
+
+      history.innerHTML = '';
+      // newest first
+      entries.slice().reverse().forEach(e => {
+        if (e.person === 'Willy') willy += e.amount;
+        else aden += e.amount;
+
+        const cls = e.person.toLowerCase();
+        const tr = document.createElement('tr');
+        tr.innerHTML =
+          '<td><span class="tag ' + cls + '">' + e.person + '</span></td>' +
+          '<td>' + (e.note ? escapeHtml(e.note) : '<span style="color:#bbb">—</span>') + '</td>' +
+          '<td class="amt">' + money(e.amount) + '</td>' +
+          '<td class="amt"><button class="del" title="Delete">×</button></td>';
+        tr.querySelector('.del').addEventListener('click', () => deleteEntry(e.id));
+        history.appendChild(tr);
+      });
+
+      empty.style.display = entries.length ? 'none' : 'block';
+
+      document.getElementById('total-willy').textContent = money(willy);
+      document.getElementById('total-aden').textContent = money(aden);
+      document.getElementById('total-grand').textContent = money(willy + aden);
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    document.getElementById('amount').addEventListener('keydown', e => {
+      if (e.key === 'Enter') addEntry();
+    });
+    document.getElementById('note').addEventListener('keydown', e => {
+      if (e.key === 'Enter') addEntry();
+    });
+
+    load();
+    render();
+  </script>
+</body>
+</html>
