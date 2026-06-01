@@ -132,17 +132,30 @@
 
   <script>
     const STORAGE_KEY = 'citybike-entries';
+    const API = '/api/citybike';
     let entries = [];
+    // Shared mode talks to the backend so both people see the same totals.
+    // If there's no server (e.g. the file was opened directly), fall back to
+    // this browser's localStorage.
+    let online = true;
 
-    function load() {
+    async function load() {
       try {
-        entries = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        const res = await fetch(API);
+        if (!res.ok) throw new Error('bad status');
+        entries = await res.json();
+        online = true;
       } catch (e) {
-        entries = [];
+        online = false;
+        try {
+          entries = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        } catch (_) {
+          entries = [];
+        }
       }
     }
 
-    function save() {
+    function saveLocal() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     }
 
@@ -150,7 +163,7 @@
       return '$' + n.toFixed(2);
     }
 
-    function addEntry() {
+    async function addEntry() {
       const person = document.getElementById('person').value;
       const amountEl = document.getElementById('amount');
       const noteEl = document.getElementById('note');
@@ -161,18 +174,45 @@
         return;
       }
 
-      entries.push({ id: Date.now(), person, amount, note: noteEl.value.trim() });
-      save();
-      render();
+      const note = noteEl.value.trim();
 
+      if (online) {
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ person, amount, note }),
+          });
+          if (!res.ok) throw new Error('bad status');
+          entries.push(await res.json());
+        } catch (e) {
+          online = false; // server went away — keep working locally
+        }
+      }
+
+      if (!online) {
+        entries.push({ id: Date.now(), person, amount, note });
+        saveLocal();
+      }
+
+      render();
       amountEl.value = '';
       noteEl.value = '';
       amountEl.focus();
     }
 
-    function deleteEntry(id) {
+    async function deleteEntry(id) {
+      if (online) {
+        try {
+          const res = await fetch(API + '/' + id, { method: 'DELETE' });
+          if (!res.ok) throw new Error('bad status');
+        } catch (e) {
+          online = false;
+        }
+      }
+
       entries = entries.filter(e => e.id !== id);
-      save();
+      if (!online) saveLocal();
       render();
     }
 
@@ -216,8 +256,7 @@
       if (e.key === 'Enter') addEntry();
     });
 
-    load();
-    render();
+    load().then(render);
   </script>
 </body>
 </html>

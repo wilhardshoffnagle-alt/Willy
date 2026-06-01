@@ -1,7 +1,8 @@
 import express from 'express';
 import Anthropic from '@anthropic-ai/sdk';
 import { fileURLToPath } from 'url';
-import { dirname } from 'path';
+import { dirname, join } from 'path';
+import { readFile, writeFile } from 'fs/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -9,6 +10,73 @@ const __dirname = dirname(__filename);
 const app = express();
 app.use(express.json());
 app.use(express.static(__dirname));
+
+// ============================================================
+// CityBike shared spend tracker
+// Entries are stored in a JSON file on disk so Willy and Aden
+// see the same totals from any device that hits this server.
+// ============================================================
+const CITYBIKE_FILE = join(__dirname, 'citybike-data.json');
+
+async function readEntries() {
+  try {
+    return JSON.parse(await readFile(CITYBIKE_FILE, 'utf8'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return []; // no file yet
+    throw err;
+  }
+}
+
+async function writeEntries(entries) {
+  await writeFile(CITYBIKE_FILE, JSON.stringify(entries, null, 2));
+}
+
+app.get('/api/citybike', async (req, res) => {
+  try {
+    res.json(await readEntries());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/citybike', async (req, res) => {
+  const { person, amount, note } = req.body;
+  const value = Number(amount);
+
+  if (person !== 'Willy' && person !== 'Aden') {
+    return res.status(400).json({ error: 'person must be "Willy" or "Aden"' });
+  }
+  if (!Number.isFinite(value) || value < 0) {
+    return res.status(400).json({ error: 'amount must be a non-negative number' });
+  }
+
+  try {
+    const entries = await readEntries();
+    const entry = {
+      id: Date.now(),
+      person,
+      amount: value,
+      note: typeof note === 'string' ? note.slice(0, 200) : '',
+    };
+    entries.push(entry);
+    await writeEntries(entries);
+    res.status(201).json(entry);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/citybike/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const entries = await readEntries();
+    const remaining = entries.filter((e) => e.id !== id);
+    await writeEntries(remaining);
+    res.json({ deleted: entries.length - remaining.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 const apiKey = process.env.ANTHROPIC_API_KEY;
 const client = apiKey ? new Anthropic({ apiKey }) : null;
@@ -111,5 +179,7 @@ app.listen(PORT, () => {
   const keyStatus = process.env.ANTHROPIC_API_KEY ? '✓ Set' : '✗ Missing (set ANTHROPIC_API_KEY)';
   console.log(`\n⚔️  Side Quest Generator`);
   console.log(`   URL:     http://localhost:${PORT}/side-quests.html`);
-  console.log(`   API key: ${keyStatus}\n`);
+  console.log(`   API key: ${keyStatus}`);
+  console.log(`\n🚲 CityBike Spend Tracker`);
+  console.log(`   URL:     http://localhost:${PORT}/citybike.html\n`);
 });
