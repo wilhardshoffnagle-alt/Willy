@@ -417,6 +417,23 @@
 
     footer.note { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 6px; }
 
+    /* ---------- Printable report ---------- */
+    #report { display: none; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .layout { display: none; }
+      #report { display: block; font-family: Georgia, "Times New Roman", serif; color: #000; font-size: 11.5px; line-height: 1.45; }
+      #report h1 { font-size: 20px; margin-bottom: 2px; }
+      #report .rmeta { color: #333; margin-bottom: 14px; font-size: 12px; }
+      #report h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1.5px solid #000; margin: 16px 0 6px; padding-bottom: 2px; page-break-after: avoid; }
+      #report table { border-collapse: collapse; width: 100%; margin: 4px 0 8px; }
+      #report th, #report td { border: 1px solid #aaa; padding: 3px 7px; text-align: left; font-size: 11px; vertical-align: top; }
+      #report th { background: #eee; font-weight: 700; }
+      #report ul { margin: 4px 0 8px 18px; }
+      #report p { margin: 4px 0; }
+      #report .rfoot { margin-top: 18px; font-size: 10px; color: #444; border-top: 1px solid #999; padding-top: 6px; }
+    }
+
     @media (max-width: 880px) {
       .layout { grid-template-columns: minmax(0, 1fr); padding: 16px 12px 70px; }
       main { min-width: 0; }
@@ -465,6 +482,7 @@
           <div class="field grow"><label>Company</label><input type="text" data-path="company" data-type="text" placeholder="Acme Corp"></div>
           <div class="field"><label>Saved analyses</label><select id="analysis-select"></select></div>
           <button type="button" id="btn-new">+ New</button>
+          <button type="button" id="btn-dup">Duplicate</button>
           <button type="button" id="btn-delete">Delete</button>
           <span id="save-tick"></span>
         </div>
@@ -485,6 +503,7 @@
             <div class="of">overall / 100</div>
             <span class="verdict-chip" id="verdict-chip">Not enough data yet</span>
             <div class="coverage" id="coverage-note"></div>
+            <div class="coverage" id="start-tip">Tip: start with Layer 4 (the numbers), or hit “Load example” below to see a finished analysis.</div>
           </div>
           <div class="bars" id="score-bars"></div>
         </div>
@@ -501,6 +520,7 @@
 
         <div class="actions-row">
           <button type="button" class="btn primary" id="btn-copy">Copy summary</button>
+          <button type="button" class="btn" id="btn-print">Print report</button>
           <button type="button" class="btn" id="btn-export">Export JSON</button>
           <button type="button" class="btn" id="btn-import">Import JSON</button>
           <button type="button" class="btn" id="btn-example">Load example</button>
@@ -795,6 +815,8 @@
       <footer class="note">Educational tool — not financial advice. It computes what you feed it; garbage in, garbage out.</footer>
     </main>
   </div>
+
+  <div id="report" aria-hidden="true"></div>
 
   <script>
   "use strict";
@@ -1596,6 +1618,7 @@
     if (l5chip && d.score.l5 != null) l5chip.textContent = Math.round(d.score.l5) + " / 100";
 
     // dashboard hero
+    $("#start-tip").hidden = d.overall != null && d.coverage >= 50;
     $("#overall-score").textContent = d.overall == null ? DASH : Math.round(d.overall);
     const vc = $("#verdict-chip");
     vc.textContent = d.verdict.label;
@@ -1808,6 +1831,90 @@
       $("#import-file").value = "";
     };
     reader.readAsText(file);
+  });
+
+  /* ================= printable report ================= */
+  function buildReport(d) {
+    const R = $("#report");
+    R.innerHTML = "";
+    const add = (parent, tag, text, cls) => { const e = el(tag, cls || null, text); parent.appendChild(e); return e; };
+
+    add(R, "h1", ((A.ticker || "Untitled").trim() || "Untitled") + ((A.company || "").trim() ? " — " + A.company.trim() : ""));
+    add(R, "div", new Date(A.updatedAt).toISOString().slice(0, 10) + "   ·   Verdict: " + d.verdict.label +
+      (d.overall != null ? "   ·   Overall " + Math.round(d.overall) + "/100 (on " + d.coverage + "% of layer weight)" : ""), "rmeta");
+
+    add(R, "h2", "Snapshot");
+    const kpi = add(R, "table");
+    const kh = add(kpi, "tr"), kv = add(kpi, "tr");
+    [["Price", fmt.money(num(A.price))],
+     ["Fair value (blend)", fmt.money(d.fair)],
+     ["DCF range", d.dcfBear != null ? fmt.money(d.dcfBear) + " – " + fmt.money(d.dcfBull) : DASH],
+     ["Margin of safety", fmt.pct(d.mos, 0)],
+     ["Buy below", fmt.money(d.buyBelow)],
+     ["Suggested position", d.pos == null ? DASH : "$" + Math.round(d.pos).toLocaleString("en-US")],
+    ].forEach(([l, v]) => { add(kh, "th", l); add(kv, "td", v); });
+
+    add(R, "h2", "Layer scores");
+    const lt = add(R, "table");
+    BAR_LAYERS.forEach(([k, label]) => {
+      if (k === "l11") return;
+      const tr = add(lt, "tr");
+      add(tr, "td", label);
+      add(tr, "td", d.score[k] == null ? DASH : Math.round(d.score[k]) + " / 100");
+    });
+
+    add(R, "h2", "Key ratios");
+    const rt = add(R, "table");
+    RATIO_ROWS.forEach(row => {
+      const read = row[2](d);
+      const tr = add(rt, "tr");
+      add(tr, "td", row[0]);
+      add(tr, "td", row[1](d));
+      add(tr, "td", read && read[0] !== "na" ? read[1] : "");
+    });
+
+    add(R, "h2", "Growth");
+    add(R, "p", "Revenue CAGR " + fmt.pct(d.revCagr) + " · Net income CAGR " + fmt.pct(d.niCagr) +
+      " · Direction: " + (d.accel || DASH) + (d.tamShare != null ? " · Share of TAM " + fmt.pct(d.tamShare) : ""));
+
+    add(R, "h2", "Valuation assumptions");
+    add(R, "p", "FCF growth " + (num(A.l8.fcfGrowth) ?? DASH) + "%/yr for 5 years, terminal " + (num(A.l8.terminalGrowth) ?? DASH) +
+      "%, discount rate " + (num(A.l8.discountRate) ?? DASH) + "%. DCF scenarios: bear " + fmt.money(d.dcfBear) +
+      " · base " + fmt.money(d.dcfBase) + " · bull " + fmt.money(d.dcfBull) +
+      ". Value at peer multiple: " + fmt.money(d.relFair) + ". Required margin of safety: " + (num(A.l8.mosTarget) ?? DASH) + "%.");
+
+    add(R, "h2", "Flags");
+    if (d.flags.length) { const ul = add(R, "ul"); d.flags.forEach(f => add(ul, "li", f)); }
+    else add(R, "p", "No dealbreakers flagged.");
+
+    add(R, "h2", "Moat");
+    const moatNames = MOATS.filter(([k]) => (A.l3.moats || {})[k]).map(([, n]) => n);
+    add(R, "p", "Width: " + (A.l3.moatWidth || DASH) + (moatNames.length ? " · Types: " + moatNames.join(", ") : ""));
+    if ((A.l3.moatAnswer || "").trim()) add(R, "p", "What stops a rich competitor: " + A.l3.moatAnswer.trim());
+
+    if ((A.l12.thesis || "").trim() || (A.l12.disproof || "").trim()) {
+      add(R, "h2", "Thesis");
+      if ((A.l12.thesis || "").trim()) add(R, "p", "Why I own it: " + A.l12.thesis.trim());
+      if ((A.l12.disproof || "").trim()) add(R, "p", "What would prove me wrong: " + A.l12.disproof.trim());
+    }
+    const pms = [A.l10.pm1, A.l10.pm2, A.l10.pm3].filter(s => (s || "").trim());
+    if (pms.length) {
+      add(R, "h2", "Pre-mortem — how it could crash");
+      const ul = add(R, "ul");
+      pms.forEach(s => add(ul, "li", s.trim()));
+    }
+
+    add(R, "div", "Generated with the Willy Stock Analyzer · educational analysis, not financial advice.", "rfoot");
+  }
+
+  $("#btn-print").addEventListener("click", () => { buildReport(render()); window.print(); });
+  window.addEventListener("beforeprint", () => buildReport(render()));
+
+  $("#btn-dup").addEventListener("click", () => {
+    const copy = JSON.parse(JSON.stringify(A));
+    if ((copy.ticker || "").trim()) copy.ticker = copy.ticker.trim() + " (copy)";
+    else if ((copy.company || "").trim()) copy.company = copy.company.trim() + " (copy)";
+    addAnalysis(hydrate(copy));
   });
 
   /* ================= scrollspy ================= */
