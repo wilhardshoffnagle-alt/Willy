@@ -292,6 +292,11 @@
       padding: 2px 10px;
       white-space: nowrap;
     }
+    .sens td { font-variant-numeric: tabular-nums; }
+    .sens td.clears { background: var(--fish-soft); font-weight: 600; color: var(--fish); }
+    .sens td.base { outline: 2px solid var(--ink); outline-offset: -2px; }
+    .sens th.rh { font-weight: 700; color: var(--ink-soft); text-transform: none; letter-spacing: 0; font-size: 0.82rem; }
+
     .chip.good { background: var(--fish-soft);  color: var(--fish); }
     .chip.warn { background: var(--guard-soft); color: var(--guard); }
     .chip.bad  { background: var(--bad-soft);   color: var(--bad); }
@@ -429,6 +434,7 @@
   </style>
 </head>
 <body>
+  <noscript><p style="max-width:600px;margin:30px auto;text-align:center">This tool needs JavaScript — everything is computed and saved locally in your browser.</p></noscript>
   <div class="layout">
 
     <nav class="toc" id="toc">
@@ -496,6 +502,9 @@
         <div class="actions-row">
           <button type="button" class="btn primary" id="btn-copy">Copy summary</button>
           <button type="button" class="btn" id="btn-export">Export JSON</button>
+          <button type="button" class="btn" id="btn-import">Import JSON</button>
+          <button type="button" class="btn" id="btn-example">Load example</button>
+          <input type="file" id="import-file" accept=".json,application/json" hidden>
         </div>
       </section>
 
@@ -685,6 +694,13 @@
           <span>Bull (growth +3pts) <b data-out="dcfBullFmt">—</b></span>
         </div>
         <div class="callout"><span class="tag">Treat as a range</span>Small changes in assumptions swing the answer a lot. The three scenarios above are the honest way to hold a DCF.</div>
+
+        <h3>Sensitivity — fair value per share across assumptions</h3>
+        <div class="table-wrap sens"><table id="sens-table">
+          <thead><tr><th>Discount rate ↓ · FCF growth →</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p style="font-size:0.78rem;color:var(--muted)">Shaded cells ✓ clear your target margin of safety at today's price. The outlined cell is your base case. Needs positive FCF from Layer 4.</p>
 
         <h3>Relative valuation</h3>
         <div class="frow">
@@ -1058,10 +1074,10 @@
 
     // ---- DCF (L8) ----
     const g = num(a.l8.fcfGrowth), tg = num(a.l8.terminalGrowth), r = num(a.l8.discountRate);
-    function dcf(fcf0, gPct) {
-      if (fcf0 == null || fcf0 <= 0 || gPct == null || tg == null || r == null) return null;
-      if (r <= tg) return null;
-      const rr = r / 100, gg = gPct / 100, tt = tg / 100;
+    function dcf(fcf0, gPct, rPct) {
+      if (fcf0 == null || fcf0 <= 0 || gPct == null || tg == null || rPct == null) return null;
+      if (rPct <= tg) return null;
+      const rr = rPct / 100, gg = gPct / 100, tt = tg / 100;
       let pv = 0, fcfT = fcf0;
       for (let t = 1; t <= 5; t++) { fcfT *= 1 + gg; pv += fcfT / Math.pow(1 + rr, t); }
       const tv = (fcfT * (1 + tt)) / (rr - tt);
@@ -1069,9 +1085,19 @@
       const equityVal = pv - (d.netDebt || 0);
       return shares != null && shares > 0 ? equityVal / shares : null;
     }
-    d.dcfBase = dcf(d.fcf, g);
-    d.dcfBear = dcf(d.fcf, g != null ? g - 3 : null);
-    d.dcfBull = dcf(d.fcf, g != null ? g + 3 : null);
+    d.dcfBase = dcf(d.fcf, g, r);
+    d.dcfBear = dcf(d.fcf, g != null ? g - 3 : null, r);
+    d.dcfBull = dcf(d.fcf, g != null ? g + 3 : null, r);
+
+    // sensitivity grid: discount rate (rows) × FCF growth (cols)
+    d.sens = null;
+    if (d.dcfBase != null) {
+      d.sens = {
+        gVals: [-4, -2, 0, 2, 4].map(o => g + o),
+        rVals: [-2, -1, 0, 1, 2].map(o => r + o),
+      };
+      d.sens.cells = d.sens.rVals.map(rv => d.sens.gVals.map(gv => dcf(d.fcf, gv, rv)));
+    }
 
     d.relFair = (num(a.l8.peerPE) != null && d.eps != null && d.eps > 0) ? num(a.l8.peerPE) * d.eps : null;
     const fairParts = [d.dcfBase, d.relFair].filter(v => v != null && v > 0);
@@ -1245,6 +1271,7 @@
       const b = el("button", "seg-btn", label);
       b.type = "button";
       b.dataset.value = v;
+      b.setAttribute("aria-pressed", "false");
       b.addEventListener("click", () => {
         setPath(A, path, getPath(A, path) === v ? null : v);
         syncSeg(wrap);
@@ -1257,7 +1284,11 @@
   }
   function syncSeg(wrap) {
     const cur = getPath(A, wrap.dataset.segPath);
-    wrap.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("on", b.dataset.value === cur));
+    wrap.querySelectorAll(".seg-btn").forEach(b => {
+      const on = b.dataset.value === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
   }
 
   function factorRow(container, name, desc, path, optsKey) {
@@ -1505,6 +1536,37 @@
       else { chip.className = "chip " + read[0]; chip.textContent = (CHIP_ICON[read[0]] || "") + read[1]; }
     });
 
+    // DCF sensitivity grid
+    {
+      const thead = $("#sens-table thead tr");
+      const tbody = $("#sens-table tbody");
+      thead.innerHTML = "";
+      tbody.innerHTML = "";
+      const corner = el("th", null, "r ↓ · growth →");
+      thead.appendChild(corner);
+      if (d.sens) {
+        const mosT = num(A.l8.mosTarget);
+        d.sens.gVals.forEach((gv, j) => thead.appendChild(el("th", null, gv + "%")));
+        d.sens.rVals.forEach((rv, i) => {
+          const tr = el("tr");
+          const rh = el("th", "rh", rv + "%");
+          rh.scope = "row";
+          tr.appendChild(rh);
+          d.sens.cells[i].forEach((v, j) => {
+            const td = el("td", "num", v == null ? DASH : fmt.money(v));
+            if (i === 2 && j === 2) td.classList.add("base");
+            if (v != null && price != null && mosT != null && v * (1 - mosT / 100) >= price) td.classList.add("clears");
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+      } else {
+        const tr = el("tr");
+        tr.appendChild(el("td", null, "Fill in Layer 4 (positive FCF, shares) and the assumptions above."));
+        tbody.appendChild(tr);
+      }
+    }
+
     // growth YoY cells
     (d.yoy || []).forEach((v, i) => {
       const cell = $("[data-yoy='" + i + "']");
@@ -1657,6 +1719,95 @@
       ta.remove();
       done(ok);
     }
+  });
+
+  /* ================= example & import ================= */
+  const EXAMPLE = {
+    ticker: "CASCD", company: "Cascade Coffee Co. — fictional example", price: 26, shares: 250,
+    l1: { rates: "tail", inflation: "tail", gdp: "tail", employment: "tail", confidence: "neutral", policy: "neutral" },
+    l2: { sector: "Consumer", industry: "coffee retail", trajectory: "growing", lifecycle: "growing", kind: "defensive",
+          porter: { entrants: "med", suppliers: "low", buyers: "med", substitutes: "med", rivalry: "high" } },
+    l3: { sell: "Coffee, drinks and pastries through ~1,900 owned cafés, plus bagged beans in grocery stores.",
+          customers: "Commuters and remote workers who treat their local Cascade as a daily habit.",
+          monetization: "In-store sales plus a prepaid app wallet; the app drives 40% of orders and floats them free cash.",
+          costs: "Beans, dairy, labor and rent — labor is the big one, about 30% of revenue.",
+          explain12: true,
+          moats: { brand: true, switching: true, scale: true }, moatWidth: "narrow",
+          moatAnswer: "Habit and the loaded app wallet. A rich rival can open across the street, but regulars rarely move — location density makes delivery and pickup faster too." },
+    l4: { revenue: 3200, cogs: 1400, opex: 1200, da: 180, interest: 45, netIncome: 460,
+          cash: 800, currentAssets: 1500, inventory: 220, totalAssets: 4200, currentLiab: 900, totalDebt: 1100, totalLiab: 2300,
+          ocf: 640, capex: 190 },
+    l5: { industryPE: 22 },
+    l6: { years: [
+            { label: "2021", revenue: 2100, ni: 260 },
+            { label: "2022", revenue: 2400, ni: 320 },
+            { label: "2023", revenue: 2700, ni: 370 },
+            { label: "2024", revenue: 2950, ni: 415 },
+            { label: "2025", revenue: 3200, ni: 460 } ],
+          tam: 45000, sources: { customers: true, prices: true, regions: true } },
+    l7: { checks: { track: true, capital: true, insider: true, honesty: true }, flags: {}, reviewed: true },
+    l8: { fcfGrowth: 9, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: 24 },
+    l9: { trend: "up", ma50: "above", ma200: "above", rsi: 55 },
+    l10: { sev: { business: "low", financial: "low", competitive: "high", regulatory: "low",
+                  concentration: "med", valuation: "med", macro: "med", management: "low" },
+           pm1: "A national chain undercut them on price for two years and regulars finally switched.",
+           pm2: "Wage inflation crushed store margins and they couldn't raise prices fast enough.",
+           pm3: "They over-expanded into weak locations and new-store returns collapsed." },
+    l11: { portfolio: 50000, maxPos: 5, overlap: 1 },
+    l12: { biases: { fomo: true, panic: true, confirm: true, anchor: true, overconf: true, herd: true, lossAversion: true },
+           thesis: "A defensive, habit-driven business compounding revenue ~11%/yr with real free cash flow, priced below a conservative value range.",
+           disproof: "Same-store sales going negative for two straight quarters, or store-level margins falling below 15%." },
+  };
+
+  // Rebuild an analysis onto the blank() schema so missing/malformed keys can't break rendering
+  function hydrate(raw) {
+    if (typeof raw !== "object" || raw == null || Array.isArray(raw)) throw new Error("not an analysis object");
+    const b = blank();
+    for (const k of Object.keys(b)) {
+      if (raw[k] === undefined) continue;
+      if (typeof b[k] === "object" && b[k] != null && !Array.isArray(b[k])) {
+        b[k] = (typeof raw[k] === "object" && raw[k] != null && !Array.isArray(raw[k])) ? Object.assign({}, b[k], raw[k]) : b[k];
+      } else {
+        b[k] = raw[k];
+      }
+    }
+    for (const k of ["l2", "l3", "l6", "l7", "l10", "l12"]) if (typeof b[k] !== "object" || b[k] == null) b[k] = blank()[k];
+    if (typeof b.l2.porter !== "object" || b.l2.porter == null) b.l2.porter = {};
+    if (typeof b.l3.moats !== "object" || b.l3.moats == null) b.l3.moats = {};
+    if (typeof b.l6.sources !== "object" || b.l6.sources == null) b.l6.sources = {};
+    if (typeof b.l7.checks !== "object" || b.l7.checks == null) b.l7.checks = {};
+    if (typeof b.l7.flags !== "object" || b.l7.flags == null) b.l7.flags = {};
+    if (typeof b.l10.sev !== "object" || b.l10.sev == null) b.l10.sev = {};
+    if (typeof b.l12.biases !== "object" || b.l12.biases == null) b.l12.biases = {};
+    const yrs = Array.isArray(b.l6.years) ? b.l6.years : [];
+    b.l6.years = Array.from({ length: 5 }, (_, i) => (typeof yrs[i] === "object" && yrs[i] != null) ? yrs[i] : {});
+    b.updatedAt = Date.now();
+    return b;
+  }
+
+  function addAnalysis(data) {
+    const id = "a" + (store.nextId || Object.keys(store.analyses).length + 1);
+    store.nextId = (store.nextId || Object.keys(store.analyses).length + 1) + 1;
+    store.analyses[id] = data;
+    switchTo(id);
+  }
+
+  $("#btn-example").addEventListener("click", () => addAnalysis(hydrate(JSON.parse(JSON.stringify(EXAMPLE)))));
+
+  $("#btn-import").addEventListener("click", () => $("#import-file").click());
+  $("#import-file").addEventListener("change", () => {
+    const file = $("#import-file").files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        addAnalysis(hydrate(JSON.parse(reader.result)));
+      } catch (e) {
+        alert("Couldn't import that file — it doesn't look like an analysis exported from this tool.");
+      }
+      $("#import-file").value = "";
+    };
+    reader.readAsText(file);
   });
 
   /* ================= scrollspy ================= */
