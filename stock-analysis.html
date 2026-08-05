@@ -390,7 +390,8 @@
 
     /* ---------- Responsive ---------- */
     @media (max-width: 880px) {
-      .layout { grid-template-columns: 1fr; padding: 18px 14px 70px; }
+      .layout { grid-template-columns: minmax(0, 1fr); padding: 18px 14px 70px; }
+      main { min-width: 0; }
       nav.toc { position: static; max-height: none; margin-bottom: 4px; }
       nav.toc .toc-links { display: flex; flex-wrap: wrap; gap: 4px; }
       nav.toc a { border-left: none; border: 1px solid transparent; padding: 4px 10px; }
@@ -432,6 +433,7 @@
           <span>🐟 The Fish</span>
           <span>🛡️ The Safeguards</span>
         </div>
+        <p style="margin-top:16px"><a href="stock-analyzer.html" style="color:#bcd9f0;font-weight:600">Ready to run it on a real stock? Open the Stock Analyzer →</a></p>
       </header>
 
       <!-- ================= LAYER 1 ================= -->
