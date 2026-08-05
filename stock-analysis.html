@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How to Analyze a Stock — The 12-Layer Field Guide</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #16233b;
+      --ink-soft: #44546e;
+      --muted: #7a8699;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --line: #e3e8ef;
+      --pond: #1f6fb2;        /* macro layers */
+      --pond-soft: #e8f2fa;
+      --fish: #1f8a5d;        /* company layers */
+      --fish-soft: #e7f5ee;
+      --guard: #b07414;       /* timing & risk layers */
+      --guard-soft: #faf1de;
+      --mind: #7040a8;        /* psychology */
+      --mind-soft: #f1eaf9;
+      --accent: #1f6fb2;
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(22,35,59,0.07);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      min-height: 100vh;
+    }
+
+    .layout {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 34px 22px 90px;
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: 34px;
+    }
+
+    /* ---------- Sidebar nav ---------- */
+    nav.toc {
+      position: sticky;
+      top: 22px;
+      align-self: start;
+      max-height: calc(100vh - 44px);
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 16px 12px;
+      font-size: 0.83rem;
+    }
+    nav.toc .toc-title {
+      font-weight: 700;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      padding: 0 8px 8px;
+    }
+    nav.toc a {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      color: var(--ink-soft);
+      text-decoration: none;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border-left: 3px solid transparent;
+    }
+    nav.toc a .n {
+      font-weight: 700;
+      font-size: 0.72rem;
+      color: var(--muted);
+      min-width: 16px;
+    }
+    nav.toc a:hover { background: var(--bg); }
+    nav.toc a.active {
+      background: var(--pond-soft);
+      border-left-color: var(--accent);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* ---------- Header ---------- */
+    header.hero {
+      background: linear-gradient(135deg, #16233b 0%, #1f4d7a 55%, #1f6fb2 100%);
+      color: #f2f7fc;
+      border-radius: 16px;
+      padding: 40px 38px;
+      margin-bottom: 30px;
+      box-shadow: 0 10px 30px rgba(22,35,59,0.25);
+    }
+    header.hero h1 {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: clamp(1.7rem, 4vw, 2.5rem);
+      line-height: 1.15;
+      margin-bottom: 12px;
+    }
+    header.hero p {
+      max-width: 640px;
+      color: rgba(242,247,252,0.85);
+      font-size: 1.02rem;
+    }
+    .hero-path {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 20px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .hero-path span {
+      background: rgba(255,255,255,0.13);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 999px;
+      padding: 4px 12px;
+    }
+
+    /* ---------- Sections ---------- */
+    section.layer {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 30px 32px;
+      margin-bottom: 26px;
+      scroll-margin-top: 20px;
+    }
+    .layer-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    .layer-badge {
+      font-weight: 700;
+      font-size: 0.72rem;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      border-radius: 999px;
+      padding: 4px 12px;
+      white-space: nowrap;
+    }
+    .g-pond  .layer-badge { background: var(--pond-soft);  color: var(--pond); }
+    .g-fish  .layer-badge { background: var(--fish-soft);  color: var(--fish); }
+    .g-guard .layer-badge { background: var(--guard-soft); color: var(--guard); }
+    .g-mind  .layer-badge { background: var(--mind-soft);  color: var(--mind); }
+    .g-pond  { border-top: 4px solid var(--pond); }
+    .g-fish  { border-top: 4px solid var(--fish); }
+    .g-guard { border-top: 4px solid var(--guard); }
+    .g-mind  { border-top: 4px solid var(--mind); }
+
+    section.layer h2 {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 1.45rem;
+      line-height: 1.25;
+    }
+    .layer-sub {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 18px;
+    }
+    section.layer h3 {
+      font-size: 1.05rem;
+      margin: 22px 0 8px;
+    }
+    section.layer p { margin-bottom: 12px; color: var(--ink-soft); }
+    section.layer p strong, section.layer li strong { color: var(--ink); }
+
+    ul.list, ol.list { margin: 0 0 14px 0; padding-left: 0; list-style: none; }
+    ul.list li, ol.list li {
+      position: relative;
+      padding: 5px 0 5px 26px;
+      color: var(--ink-soft);
+    }
+    ul.list li::before {
+      content: "";
+      position: absolute;
+      left: 6px;
+      top: 0.95em;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0.55;
+    }
+    .g-fish ul.list li::before  { background: var(--fish); }
+    .g-guard ul.list li::before { background: var(--guard); }
+    .g-mind ul.list li::before  { background: var(--mind); }
+
+    /* ---------- Tables ---------- */
+    .table-wrap { overflow-x: auto; margin: 14px 0 18px; border: 1px solid var(--line); border-radius: 10px; }
+    table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 0.92rem; }
+    th {
+      text-align: left;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: #f8fafc;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      color: var(--ink-soft);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    td:first-child { font-weight: 600; color: var(--ink); white-space: nowrap; }
+    td .formula {
+      display: inline-block;
+      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-size: 0.82rem;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 1px 7px;
+      white-space: nowrap;
+    }
+
+    /* ---------- Callouts ---------- */
+    .callout {
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 16px 0;
+      font-size: 0.95rem;
+      border-left: 4px solid var(--accent);
+      background: var(--pond-soft);
+      color: var(--ink);
+    }
+    .callout .tag {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      color: var(--pond);
+    }
+    .callout.green  { border-left-color: var(--fish);  background: var(--fish-soft); }
+    .callout.green .tag  { color: var(--fish); }
+    .callout.amber  { border-left-color: var(--guard); background: var(--guard-soft); }
+    .callout.amber .tag  { color: var(--guard); }
+    .callout.purple { border-left-color: var(--mind);  background: var(--mind-soft); }
+    .callout.purple .tag { color: var(--mind); }
+
+    .equation {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 1.15rem;
+      text-align: center;
+      background: var(--bg);
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      padding: 14px;
+      margin: 14px 0;
+      color: var(--ink);
+    }
+
+    /* Moat / risk / bias mini-cards */
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 12px;
+      margin: 14px 0 6px;
+    }
+    .mini {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fbfcfe;
+      font-size: 0.9rem;
+      color: var(--ink-soft);
+    }
+    .mini b { display: block; color: var(--ink); margin-bottom: 3px; font-size: 0.95rem; }
+
+    /* Income statement waterfall list */
+    ol.steps { counter-reset: step; margin: 12px 0 16px; padding: 0; list-style: none; }
+    ol.steps li {
+      counter-increment: step;
+      position: relative;
+      padding: 8px 0 8px 44px;
+      color: var(--ink-soft);
+      border-bottom: 1px dashed var(--line);
+    }
+    ol.steps li:last-child { border-bottom: none; }
+    ol.steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 4px;
+      top: 8px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--pond-soft);
+      color: var(--pond);
+      font-weight: 700;
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .g-fish ol.steps li::before { background: var(--fish-soft); color: var(--fish); }
+
+    /* ---------- Workflow checklist ---------- */
+    #workflow { border-top: 4px solid var(--ink); }
+    #workflow .layer-badge { background: #e9ecf2; color: var(--ink); }
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 14px 0 18px;
+    }
+    .progress-track {
+      flex: 1;
+      height: 10px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--pond), var(--fish));
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    #progress-label { font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+    .check-list { display: flex; flex-direction: column; gap: 8px; }
+    .check-item {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fbfcfe;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .check-item:hover { border-color: #c8d2df; }
+    .check-item input {
+      margin-top: 4px;
+      width: 17px;
+      height: 17px;
+      accent-color: var(--fish);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .check-item .step-name { font-weight: 600; color: var(--ink); }
+    .check-item .step-desc { font-size: 0.88rem; color: var(--ink-soft); }
+    .check-item.done { background: var(--fish-soft); border-color: #bfe3d1; }
+    .check-item.done .step-name { text-decoration: line-through; text-decoration-thickness: 1.5px; color: var(--fish); }
+    .reset-btn {
+      margin-top: 14px;
+      padding: 8px 20px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      font-weight: 600;
+      background: none;
+      color: var(--ink-soft);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .reset-btn:hover { background: var(--bg); color: var(--ink); }
+
+    footer.note {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 8px;
+    }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 880px) {
+      .layout { grid-template-columns: 1fr; padding: 18px 14px 70px; }
+      nav.toc { position: static; max-height: none; margin-bottom: 4px; }
+      nav.toc .toc-links { display: flex; flex-wrap: wrap; gap: 4px; }
+      nav.toc a { border-left: none; border: 1px solid transparent; padding: 4px 10px; }
+      nav.toc a.active { border: 1px solid var(--accent); }
+      section.layer { padding: 22px 18px; }
+      header.hero { padding: 28px 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+
+    <nav class="toc" id="toc">
+      <div class="toc-title">The 12 Layers</div>
+      <div class="toc-links">
+        <a href="#layer-1"><span class="n">1</span> Macro Environment</a>
+        <a href="#layer-2"><span class="n">2</span> Sector &amp; Industry</a>
+        <a href="#layer-3"><span class="n">3</span> The Company Itself</a>
+        <a href="#layer-4"><span class="n">4</span> Fundamental Analysis</a>
+        <a href="#layer-5"><span class="n">5</span> The Key Ratios</a>
+        <a href="#layer-6"><span class="n">6</span> Growth Analysis</a>
+        <a href="#layer-7"><span class="n">7</span> Management</a>
+        <a href="#layer-8"><span class="n">8</span> Valuation</a>
+        <a href="#layer-9"><span class="n">9</span> Technical Analysis</a>
+        <a href="#layer-10"><span class="n">10</span> Risk Assessment</a>
+        <a href="#layer-11"><span class="n">11</span> Position Sizing</a>
+        <a href="#layer-12"><span class="n">12</span> Psychology</a>
+        <a href="#workflow"><span class="n">★</span> The Workflow</a>
+      </div>
+    </nav>
+
+    <main>
+      <header class="hero">
+        <h1>How to Analyze a Stock</h1>
+        <p>A twelve-layer field guide — start wide with the whole economy, zoom in to one business, then protect yourself from bad prices, bad luck, and your own brain.</p>
+        <div class="hero-path">
+          <span>🌊 The Pond</span>
+          <span>🏘️ The Neighborhood</span>
+          <span>🐟 The Fish</span>
+          <span>🛡️ The Safeguards</span>
+        </div>
+      </header>
+
+      <!-- ================= LAYER 1 ================= -->
+      <section class="layer g-pond" id="layer-1">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 1</span>
+          <h2>The Macro Environment <span aria-hidden="true">🌊</span></h2>
+        </div>
+        <div class="layer-sub">The Pond — you're checking whether the overall conditions help or hurt companies right now.</div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Factor</th><th>Why it matters</th><th>What to look at</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Interest rates</td><td>High rates make borrowing expensive and make safe bonds more attractive than stocks</td><td>Central bank rate, direction (rising/falling)</td></tr>
+              <tr><td>Inflation</td><td>Eats into real profits and consumer spending power</td><td>Inflation rate, whether it's cooling or heating</td></tr>
+              <tr><td>Economic growth (GDP)</td><td>Growing economy → more spending → more revenue</td><td>GDP trend, recession signals</td></tr>
+              <tr><td>Employment</td><td>Employed people spend money</td><td>Unemployment rate, job growth</td></tr>
+              <tr><td>Consumer confidence</td><td>Predicts future spending</td><td>Confidence indexes, retail sales</td></tr>
+              <tr><td>Government / policy</td><td>Taxes, regulation, subsidies reshape whole industries</td><td>New laws, tariffs, election shifts</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <span class="tag">The key question</span>
+          Is the tide coming in or going out for businesses generally? You can still find winners in a weak economy, but you're swimming against the current.
+        </div>
+      </section>
+
+      <!-- ================= LAYER 2 ================= -->
+      <section class="layer g-pond" id="layer-2">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 2</span>
+          <h2>Sector &amp; Industry <span aria-hidden="true">🏘️</span></h2>
+        </div>
+        <div class="layer-sub">The Neighborhood — where in the economy does this company live, and is the neighborhood improving?</div>
+
+        <p>A <strong>sector</strong> is a broad area (Technology, Healthcare, Energy, Financials, Consumer, Industrials, Utilities, Materials, Real Estate, Communications). An <strong>industry</strong> is a slice inside it (e.g., inside Tech: semiconductors, software, hardware).</p>
+
+        <h3>What to evaluate</h3>
+        <ul class="list">
+          <li><strong>Is the industry growing, flat, or dying?</strong> A great company in a shrinking industry has a ceiling.</li>
+          <li><strong>Where is it in its life cycle?</strong> Emerging → Growing → Mature → Declining. Each stage behaves differently.</li>
+          <li><strong>Cyclical or defensive?</strong> Cyclical industries (cars, travel, luxury) boom and crash with the economy. Defensive industries (utilities, groceries, healthcare) stay steadier because people always need them.</li>
+        </ul>
+
+        <h3>How competitive is it? Use Porter's Five Forces</h3>
+        <div class="grid-cards">
+          <div class="mini"><b>Threat of new entrants</b> Is it easy for newcomers to jump in?</div>
+          <div class="mini"><b>Bargaining power of suppliers</b> Can suppliers squeeze prices?</div>
+          <div class="mini"><b>Bargaining power of buyers</b> Can customers demand lower prices?</div>
+          <div class="mini"><b>Threat of substitutes</b> Can something else replace the product?</div>
+          <div class="mini"><b>Rivalry among existing competitors</b> Is it a bloody price war?</div>
+        </div>
+      </section>
+
+      <!-- ================= LAYER 3 ================= -->
+      <section class="layer g-fish" id="layer-3">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 3</span>
+          <h2>The Company Itself <span aria-hidden="true">🐟</span></h2>
+        </div>
+        <div class="layer-sub">The Fish — now you zoom into one business. This is the heart of the work.</div>
+
+        <h3>3.1 — Understand the Business Model</h3>
+        <p>Before any numbers, answer in plain language:</p>
+        <ul class="list">
+          <li>What does the company actually sell?</li>
+          <li>Who are the customers?</li>
+          <li>How does it make money? (One product? Subscriptions? Ads? Many streams?)</li>
+          <li>What does it cost them to make that money?</li>
+        </ul>
+        <div class="callout green">
+          <span class="tag">The 12-year-old rule</span>
+          If you can't explain the business to a 12-year-old, you don't understand it well enough to analyze it.
+        </div>
+
+        <h3>3.2 — The Economic Moat <em>(the single most important concept)</em></h3>
+        <p>A <strong>moat</strong> is a durable advantage that protects a company from competitors — like a moat around a castle. Strong moats let a company stay profitable for years. Types:</p>
+        <div class="grid-cards">
+          <div class="mini"><b>🏷️ Brand power</b> People pay more for the name (e.g., a soda everyone recognizes).</div>
+          <div class="mini"><b>🕸️ Network effects</b> The product gets more valuable as more people use it (marketplaces, social platforms).</div>
+          <div class="mini"><b>🔒 Switching costs</b> A pain to leave once you're in (software your whole company runs on).</div>
+          <div class="mini"><b>⚙️ Cost advantage</b> They can produce cheaper than anyone (scale, location, technology).</div>
+          <div class="mini"><b>📜 Intangible assets</b> Patents, licenses, regulatory approvals competitors can't copy.</div>
+          <div class="mini"><b>🏰 Efficient scale</b> The market is only big enough for a few players, so nobody wants to start a price war.</div>
+        </div>
+        <div class="callout green">
+          <span class="tag">Ask yourself</span>
+          What stops a competitor with money from crushing this company? If the answer is "nothing," that's a red flag.
+        </div>
+      </section>
+
+      <!-- ================= LAYER 4 ================= -->
+      <section class="layer g-fish" id="layer-4">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 4</span>
+          <h2>Fundamental Analysis — Reading the Financials</h2>
+        </div>
+        <div class="layer-sub">Every public company files three core financial statements. Learn to read all three together — one alone can mislead you.</div>
+
+        <h3>4.1 — The Income Statement <em>(Are they profitable?)</em></h3>
+        <p>Shows performance over a period. Top to bottom:</p>
+        <ol class="steps">
+          <li><strong>Revenue</strong> (the "top line") — total money coming in from sales.</li>
+          <li><strong>Cost of Goods Sold (COGS)</strong> — direct cost of making the product.</li>
+          <li><strong>Gross Profit</strong> = Revenue − COGS.</li>
+          <li><strong>Operating Expenses</strong> — running the business (salaries, marketing, R&amp;D).</li>
+          <li><strong>Operating Income</strong> — profit from core operations.</li>
+          <li><strong>Net Income</strong> (the "bottom line") — what's left after everything, including taxes and interest.</li>
+          <li><strong>EPS (Earnings Per Share)</strong> = Net Income ÷ number of shares. Profit sliced per share.</li>
+        </ol>
+        <div class="callout green">
+          <span class="tag">Watch for</span>
+          Is revenue growing? Are profits growing faster than revenue (a good sign of efficiency)? Or is revenue up but profit shrinking (a warning)?
+        </div>
+
+        <h3>4.2 — The Balance Sheet <em>(What do they own vs. owe?)</em></h3>
+        <p>A snapshot at one moment. The master equation:</p>
+        <div class="equation">Assets = Liabilities + Shareholders' Equity</div>
+        <ul class="list">
+          <li><strong>Assets</strong> — what they own (cash, inventory, buildings, equipment).</li>
+          <li><strong>Liabilities</strong> — what they owe (debt, bills, obligations).</li>
+          <li><strong>Equity</strong> — what's left for owners if you sold everything and paid all debts.</li>
+        </ul>
+        <div class="callout green">
+          <span class="tag">Watch for</span>
+          Too much debt is dangerous, especially with high interest rates. Lots of cash is a cushion and gives options.
+        </div>
+
+        <h3>4.3 — The Cash Flow Statement <em>(Is real money moving?)</em></h3>
+        <p>Profit on paper isn't the same as cash in the bank. This statement tracks actual cash. Three sections:</p>
+        <ul class="list">
+          <li><strong>Operating cash flow</strong> — cash from the core business (you want this healthy and positive).</li>
+          <li><strong>Investing cash flow</strong> — cash spent on/from long-term assets.</li>
+          <li><strong>Financing cash flow</strong> — cash from borrowing, repaying debt, issuing/buying back stock, dividends.</li>
+        </ul>
+        <p><strong>Free Cash Flow (FCF)</strong> = Operating cash flow − capital spending. The gold standard. It's the real cash left over that the company can use to grow, pay you, or pay down debt.</p>
+        <div class="callout green">
+          <span class="tag">Pro rule</span>
+          A company can fake profits with accounting tricks far more easily than it can fake cash. <strong>Follow the cash.</strong>
+        </div>
+      </section>
+
+      <!-- ================= LAYER 5 ================= -->
+      <section class="layer g-fish" id="layer-5">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 5</span>
+          <h2>The Key Ratios — Your Diagnostic Toolkit</h2>
+        </div>
+        <div class="layer-sub">Ratios turn raw numbers into comparisons. Never look at one alone — always compare to the company's own history and its competitors.</div>
+
+        <h3>Valuation <em>(Is the price fair?)</em></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ratio</th><th>Formula</th><th>What it tells you</th></tr></thead>
+            <tbody>
+              <tr><td>P/E (Price-to-Earnings)</td><td><span class="formula">Price ÷ EPS</span></td><td>How much you pay per $1 of profit. High = expensive or high expectations</td></tr>
+              <tr><td>PEG</td><td><span class="formula">P/E ÷ growth rate</span></td><td>P/E adjusted for growth. Under ~1 can signal good value</td></tr>
+              <tr><td>P/S (Price-to-Sales)</td><td><span class="formula">Price ÷ revenue per share</span></td><td>Useful for companies with no profit yet</td></tr>
+              <tr><td>P/B (Price-to-Book)</td><td><span class="formula">Price ÷ book value per share</span></td><td>Price vs. net assets. Good for banks/asset-heavy firms</td></tr>
+              <tr><td>EV/EBITDA</td><td><span class="formula">Enterprise value ÷ EBITDA</span></td><td>Values the whole business including debt. Pros love this one</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Profitability <em>(How good are they at making money?)</em></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ratio</th><th>What it tells you</th></tr></thead>
+            <tbody>
+              <tr><td>Gross margin</td><td>% of revenue left after direct costs</td></tr>
+              <tr><td>Operating margin</td><td>% left after running the business</td></tr>
+              <tr><td>Net margin</td><td>% that becomes final profit</td></tr>
+              <tr><td>ROE (Return on Equity)</td><td>Profit generated per $1 of shareholder money</td></tr>
+              <tr><td>ROA (Return on Assets)</td><td>Profit generated per $1 of assets</td></tr>
+              <tr><td>ROIC (Return on Invested Capital)</td><td>The pro favorite — how well they turn all capital into profit</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Financial Health <em>(Can they survive trouble?)</em></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ratio</th><th>What it tells you</th></tr></thead>
+            <tbody>
+              <tr><td>Current ratio</td><td>Can they pay short-term bills? (&gt;1 is the basic bar)</td></tr>
+              <tr><td>Quick ratio</td><td>Same, but stricter (excludes inventory)</td></tr>
+              <tr><td>Debt-to-Equity</td><td>How much debt vs. owner money. High = riskier</td></tr>
+              <tr><td>Interest coverage</td><td>Can profits comfortably cover interest payments?</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Efficiency</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ratio</th><th>What it tells you</th></tr></thead>
+            <tbody>
+              <tr><td>Inventory turnover</td><td>How fast they sell stock</td></tr>
+              <tr><td>Asset turnover</td><td>How efficiently assets generate sales</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout green">
+          <span class="tag">How to use these</span>
+          A P/E of 30 means nothing by itself. Is the industry average 15 or 50? Is the company growing 5% or 40%? <strong>Context is everything.</strong>
+        </div>
+      </section>
+
+      <!-- ================= LAYER 6 ================= -->
+      <section class="layer g-fish" id="layer-6">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 6</span>
+          <h2>Growth Analysis — The Engine</h2>
+        </div>
+        <div class="layer-sub">Past results matter, but you're buying the future.</div>
+
+        <ul class="list">
+          <li><strong>Revenue growth rate</strong> — trend over 3–5 years, not one lucky quarter.</li>
+          <li><strong>Earnings growth rate</strong> — and whether it's sustainable or a one-off.</li>
+          <li><strong>Is growth accelerating or slowing?</strong> The direction matters as much as the number.</li>
+          <li><strong>Where does growth come from?</strong> More customers? Higher prices? New products? New regions? Some sources are more durable than others.</li>
+          <li><strong>TAM (Total Addressable Market)</strong> — how big could this get? A company with 1% of a giant market has room; one with 80% of a small market is near its ceiling.</li>
+          <li><strong>Reinvestment</strong> — is the company plowing profits back in to grow more, and getting good returns on it (ROIC)?</li>
+        </ul>
+      </section>
+
+      <!-- ================= LAYER 7 ================= -->
+      <section class="layer g-fish" id="layer-7">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 7</span>
+          <h2>Management &amp; Governance — The Jockey</h2>
+        </div>
+        <div class="layer-sub">You're trusting humans to run the business.</div>
+
+        <ul class="list">
+          <li><strong>Track record</strong> — has leadership delivered on past promises?</li>
+          <li><strong>Capital allocation</strong> — do they spend money wisely (smart investments, buybacks when cheap) or waste it?</li>
+          <li><strong>Insider ownership</strong> — do executives own a lot of stock? Skin in the game aligns them with you.</li>
+          <li><strong>Honesty</strong> — do they admit mistakes in shareholder letters, or only spin?</li>
+          <li><strong>Compensation</strong> — is executive pay reasonable and tied to real performance?</li>
+          <li><strong>Governance red flags</strong> — endless dilution (printing new shares), related-party deals, constant accounting restatements, high auditor/executive turnover.</li>
+        </ul>
+      </section>
+
+      <!-- ================= LAYER 8 ================= -->
+      <section class="layer g-fish" id="layer-8">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 8</span>
+          <h2>Valuation — What's It Actually Worth?</h2>
+        </div>
+        <div class="layer-sub">Price is what you pay; value is what you get. A great company at a crazy price can be a bad investment. Three main approaches:</div>
+
+        <h3>8.1 — Discounted Cash Flow (DCF) — the theoretical gold standard</h3>
+        <p>Estimate all the cash the company will generate in the future, then translate it into today's dollars (because a dollar later is worth less than a dollar now). Add it up to get an estimated fair value. Powerful but sensitive — small changes in your assumptions swing the answer a lot, so treat it as a <strong>range, not a magic number</strong>.</p>
+
+        <h3>8.2 — Relative Valuation (Multiples)</h3>
+        <p>Compare the company's ratios (P/E, EV/EBITDA, etc.) to:</p>
+        <ul class="list">
+          <li>Its own history</li>
+          <li>Its direct competitors</li>
+          <li>The industry average</li>
+        </ul>
+        <p>If a company trades far cheaper than similar peers, ask why. Sometimes it's a bargain; sometimes the market knows something.</p>
+
+        <h3>8.3 — Asset-Based Valuation</h3>
+        <p>What would the company's net assets be worth if sold off? A "floor" value, useful for asset-heavy businesses.</p>
+
+        <h3>8.4 — Margin of Safety <em>(the concept that protects you)</em></h3>
+        <div class="callout green">
+          <span class="tag">Margin of safety</span>
+          Always aim to buy below your estimate of fair value, leaving a buffer. If you think it's worth $100, wanting to pay $70 gives you room to be wrong. This single idea has protected serious investors for a century.
+        </div>
+      </section>
+
+      <!-- ================= LAYER 9 ================= -->
+      <section class="layer g-guard" id="layer-9">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 9</span>
+          <h2>Technical Analysis — Timing &amp; Sentiment</h2>
+        </div>
+        <div class="layer-sub">Fundamental analysis tells you what to buy; technical analysis is one input on when, and on crowd psychology. Use it as a supporting tool, not a crystal ball.</div>
+
+        <ul class="list">
+          <li><strong>Price trends</strong> — is the stock in an uptrend, downtrend, or sideways?</li>
+          <li><strong>Support &amp; resistance</strong> — price levels where the stock tends to bounce or stall.</li>
+          <li><strong>Moving averages</strong> — smoothed average price (e.g., 50-day, 200-day) to see the trend.</li>
+          <li><strong>Volume</strong> — big moves on high volume mean more conviction than moves on low volume.</li>
+          <li><strong>RSI (Relative Strength Index)</strong> — a gauge of whether a stock is "overbought" or "oversold" short-term.</li>
+        </ul>
+
+        <div class="callout amber">
+          <span class="tag">Warning</span>
+          Technical analysis is easy to abuse and overtrust. Plenty of pros ignore it entirely. Treat it as a minor tiebreaker, never the whole thesis.
+        </div>
+      </section>
+
+      <!-- ================= LAYER 10 ================= -->
+      <section class="layer g-guard" id="layer-10">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 10</span>
+          <h2>Risk Assessment — What Could Go Wrong?</h2>
+        </div>
+        <div class="layer-sub">Amateurs think about reward. Professionals obsess over risk. For every stock, list the ways you could lose:</div>
+
+        <div class="grid-cards">
+          <div class="mini"><b>Business risk</b> Could the core business break? (Product becomes obsolete, key customer leaves.)</div>
+          <div class="mini"><b>Financial risk</b> Too much debt, can't cover obligations.</div>
+          <div class="mini"><b>Competitive risk</b> A bigger, richer rival moves in.</div>
+          <div class="mini"><b>Regulatory / legal risk</b> New laws, lawsuits, government action.</div>
+          <div class="mini"><b>Concentration risk</b> Too dependent on one product, customer, or supplier.</div>
+          <div class="mini"><b>Valuation risk</b> Even a great company overpriced can fall hard.</div>
+          <div class="mini"><b>Macro risk</b> Recession, rate spikes, currency swings.</div>
+          <div class="mini"><b>Management risk</b> Bad leadership, fraud, poor decisions.</div>
+        </div>
+
+        <div class="callout amber">
+          <span class="tag">The pre-mortem trick</span>
+          Imagine it's two years later and the stock crashed. Write the story of why. If you can easily write three convincing crash stories, respect that.
+        </div>
+      </section>
+
+      <!-- ================= LAYER 11 ================= -->
+      <section class="layer g-guard" id="layer-11">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 11</span>
+          <h2>Position Sizing &amp; Portfolio — Don't Bet the Farm</h2>
+        </div>
+        <div class="layer-sub">Even a perfect analysis can be wrong, so how much you own matters as much as what you own.</div>
+
+        <ul class="list">
+          <li><strong>Diversification</strong> — spread across companies, industries, and asset types so one blowup doesn't sink you. The one genuinely "free" risk reducer.</li>
+          <li><strong>Position sizing</strong> — no single stock should be able to wreck you. Higher conviction + lower risk can justify a bigger slice, but keep limits.</li>
+          <li><strong>Correlation</strong> — owning ten stocks that all crash together isn't diversified.</li>
+          <li><strong>Time horizon</strong> — money you need soon shouldn't be in volatile stocks at all.</li>
+          <li><strong>Rebalancing</strong> — periodically trim winners and add to laggards to keep your target balance.</li>
+        </ul>
+      </section>
+
+      <!-- ================= LAYER 12 ================= -->
+      <section class="layer g-mind" id="layer-12">
+        <div class="layer-head">
+          <span class="layer-badge">Layer 12</span>
+          <h2>The Psychology — Your Own Brain Is the Biggest Risk</h2>
+        </div>
+        <div class="layer-sub">Most losses come from emotion, not analysis. Know the traps:</div>
+
+        <div class="grid-cards">
+          <div class="mini"><b>FOMO</b> Buying because it's going up and you're afraid to miss out. Classic top-buying.</div>
+          <div class="mini"><b>Panic selling</b> Dumping at the bottom out of fear.</div>
+          <div class="mini"><b>Confirmation bias</b> Only reading news that agrees with you. Deliberately seek the bear case.</div>
+          <div class="mini"><b>Anchoring</b> Fixating on the price you paid instead of what it's worth now.</div>
+          <div class="mini"><b>Overconfidence</b> One win convincing you you're a genius.</div>
+          <div class="mini"><b>Herd mentality</b> Following the crowd off a cliff.</div>
+          <div class="mini"><b>Loss aversion</b> Holding losers too long to avoid admitting a mistake.</div>
+        </div>
+
+        <div class="callout purple">
+          <span class="tag">The fix</span>
+          Write down your reasons before you buy. When emotions spike, reread them. A written thesis is armor against your own brain.
+        </div>
+      </section>
+
+      <!-- ================= WORKFLOW ================= -->
+      <section class="layer" id="workflow">
+        <div class="layer-head">
+          <span class="layer-badge">Putting It All Together</span>
+          <h2>A Repeatable Workflow</h2>
+        </div>
+        <div class="layer-sub">The whole system as a step-by-step process you can run on any stock. Check off each step as you go — progress is saved in your browser.</div>
+
+        <div class="progress-row">
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+          <span id="progress-label">0 / 14</span>
+        </div>
+
+        <div class="check-list" id="check-list"></div>
+
+        <button class="reset-btn" id="reset-btn">Reset checklist</button>
+      </section>
+
+      <footer class="note">Educational guide — not financial advice. Do your own research.</footer>
+    </main>
+  </div>
+
+  <script>
+    // ---------- Workflow checklist ----------
+    const STEPS = [
+      ["Screen", "Filter for companies meeting basic criteria (profitable, reasonable debt, growing)."],
+      ["Understand the business", "Explain it simply. If you can't, stop."],
+      ["Check the moat", "What protects it? How durable?"],
+      ["Read all three financial statements", "Income, balance sheet, cash flow. Follow the cash."],
+      ["Run the key ratios", "Vs. history and vs. peers."],
+      ["Assess growth", "Real, sustainable, and where it comes from."],
+      ["Judge management", "Competent and honest?"],
+      ["Estimate value", "A range, using more than one method."],
+      ["Demand a margin of safety", "Only interested below fair value."],
+      ["List the risks", "Write the crash stories."],
+      ["Size the position", "How much, given the risk."],
+      ["Write your thesis", "Why you own it, and what would prove you wrong."],
+      ["Monitor", "Recheck when facts change, not when the price wiggles."],
+      ["Review honestly", "Track your decisions and learn from both wins and losses."]
+    ];
+
+    const STORAGE_KEY = "stock-analysis-workflow-v1";
+    const listEl = document.getElementById("check-list");
+    const fillEl = document.getElementById("progress-fill");
+    const labelEl = document.getElementById("progress-label");
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    }
+    function saveState(state) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    let state = loadState();
+
+    STEPS.forEach(([name, desc], i) => {
+      const label = document.createElement("label");
+      label.className = "check-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!state[i];
+      cb.addEventListener("change", () => {
+        state[i] = cb.checked;
+        saveState(state);
+        render();
+      });
+      const text = document.createElement("div");
+      text.innerHTML = `<div class="step-name">${i + 1}. ${name}</div><div class="step-desc">${desc}</div>`;
+      label.append(cb, text);
+      listEl.appendChild(label);
+    });
+
+    function render() {
+      const items = listEl.querySelectorAll(".check-item");
+      let done = 0;
+      items.forEach((item, i) => {
+        const checked = item.querySelector("input").checked;
+        item.classList.toggle("done", checked);
+        if (checked) done++;
+      });
+      fillEl.style.width = (done / STEPS.length * 100) + "%";
+      labelEl.textContent = `${done} / ${STEPS.length}`;
+    }
+    render();
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      state = [];
+      saveState(state);
+      listEl.querySelectorAll("input").forEach(cb => cb.checked = false);
+      render();
+    });
+
+    // ---------- Scrollspy for the layer nav ----------
+    const tocLinks = Array.from(document.querySelectorAll("nav.toc a"));
+    const sections = tocLinks
+      .map(a => document.getElementById(a.getAttribute("href").slice(1)))
+      .filter(Boolean);
+
+    function setActive(id) {
+      tocLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + id));
+    }
+
+    if ("IntersectionObserver" in window) {
+      const visible = new Map();
+      const obs = new IntersectionObserver(entries => {
+        entries.forEach(e => visible.set(e.target.id, e.isIntersecting));
+        const current = sections.find(s => visible.get(s.id));
+        if (current) setActive(current.id);
+      }, { rootMargin: "-15% 0px -60% 0px" });
+      sections.forEach(s => obs.observe(s));
+    }
+  </script>
+</body>
+</html>
