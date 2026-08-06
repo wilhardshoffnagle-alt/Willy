@@ -152,6 +152,33 @@
     }
     .id-row button:hover { background: rgba(255,255,255,0.24); }
     #save-tick { font-size: 0.75rem; color: rgba(242,247,252,0.7); align-self: center; }
+    .fetch-status {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: rgba(242,247,252,0.92);
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 8px;
+      padding: 7px 12px;
+    }
+    .fetch-status.err { color: #ffd9d6; border-color: rgba(255,160,150,0.45); }
+    .fetch-status:empty { padding: 0; border: none; margin-top: 0; } /* stays in the a11y tree so live updates announce */
+    .key-row { margin-top: 10px; font-size: 0.78rem; color: rgba(242,247,252,0.75); }
+    .key-row summary { cursor: pointer; user-select: none; }
+    .key-row .key-body { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-top: 8px; }
+    .key-row input {
+      font-family: inherit;
+      font-size: 0.85rem;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.3);
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      width: 240px;
+    }
+    .key-row input:focus { outline: none; border-color: #fff; }
+    .key-row span { flex: 1; min-width: 220px; line-height: 1.5; }
+    .key-row a { color: #bcd9f0; }
 
     /* ---------- Cards & sections ---------- */
     section.card {
@@ -476,16 +503,25 @@
     <main>
       <header class="hero">
         <h1>Stock Analyzer</h1>
-        <p>Run the full 12-layer process on any stock. Companion to the <a href="stock-analysis.html">field guide</a> — everything computable is computed for you, and it all saves in your browser.</p>
+        <p>Run the full 12-layer process on any stock. Type a US ticker and the financial statements auto-fill from SEC filings; everything computable is computed for you, and it all saves in your browser. Companion to the <a href="stock-analysis.html">field guide</a>.</p>
         <div class="id-row">
           <div class="field grow"><label>Ticker</label><input type="text" data-path="ticker" data-type="text" placeholder="e.g. ACME" style="text-transform:uppercase"></div>
           <div class="field grow"><label>Company</label><input type="text" data-path="company" data-type="text" placeholder="Acme Corp"></div>
+          <button type="button" id="btn-fetch" title="Fetch financials from SEC EDGAR and a live price">⟳ Fetch data</button>
           <div class="field"><label>Saved analyses</label><select id="analysis-select"></select></div>
           <button type="button" id="btn-new">+ New</button>
           <button type="button" id="btn-dup">Duplicate</button>
           <button type="button" id="btn-delete">Delete</button>
           <span id="save-tick"></span>
         </div>
+        <div class="fetch-status" id="fetch-status" role="status" aria-live="polite"></div>
+        <details class="key-row">
+          <summary>Optional: data API key (more reliable auto-fill)</summary>
+          <div class="key-body">
+            <input type="text" id="av-key" placeholder="Alpha Vantage API key" autocomplete="off" spellcheck="false">
+            <span>Free key from <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener">alphavantage.co</a>. With a key, lookups use Alpha Vantage (price + full statements + sector, ~5 lookups/day on the free tier). Without one, auto-fill uses SEC EDGAR filings + a Yahoo price (US-listed companies). The key stays in your browser.</span>
+          </div>
+        </details>
       </header>
 
       <!-- ============ DASHBOARD ============ -->
@@ -601,7 +637,7 @@
           <h2>Financials — the three statements</h2>
           <span class="sec-score" data-chip="l4">—</span>
         </div>
-        <div class="sec-sub">Copy the latest full-year figures from any finance site or the 10-K. All statement figures in <b>$ millions</b>. <a href="stock-analysis.html#layer-4">Guide →</a></div>
+        <div class="sec-sub">Auto-filled from SEC filings when you enter a US ticker above — or copy the latest full-year figures from any finance site or the 10-K. All statement figures in <b>$ millions</b>. <a href="stock-analysis.html#layer-4">Guide →</a></div>
 
         <div class="frow">
           <div class="fcol"><label>Share price ($)</label><input type="number" step="any" data-path="price" data-type="num"></div>
@@ -985,7 +1021,7 @@
       l5: {},
       l6: { years: [{}, {}, {}, {}, {}], sources: {} },
       l7: { checks: {}, flags: {} },
-      l8: { fcfGrowth: 8, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: null },
+      l8: { fcfGrowth: 8, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: null, fcfGrowthTouched: false },
       l9: {},
       l10: { sev: {} },
       l11: { maxPos: 5 },
@@ -1471,6 +1507,7 @@
         else if (type === "num") v = inp.value === "" ? null : num(inp.value);
         else v = inp.value;
         setPath(A, path, v);
+        if (path === "l8.fcfGrowth") A.l8.fcfGrowthTouched = true; // a typed value is never auto-reseeded
         touch();
       });
     });
@@ -1659,6 +1696,7 @@
 
   function switchTo(id) {
     if (!store.analyses[id]) return;
+    if (FETCH.cancelPending) FETCH.cancelPending(); // a pending/typed fetch must not land in the new analysis
     store.currentId = id;
     A = store.analyses[id];
     syncInputs();
@@ -1769,7 +1807,7 @@
             { label: "2025", revenue: 3200, ni: 460 } ],
           tam: 45000, sources: { customers: true, prices: true, regions: true } },
     l7: { checks: { track: true, capital: true, insider: true, honesty: true }, flags: {}, reviewed: true },
-    l8: { fcfGrowth: 9, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: 24 },
+    l8: { fcfGrowth: 9, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: 24, fcfGrowthTouched: true },
     l9: { trend: "up", ma50: "above", ma200: "above", rsi: 55 },
     l10: { sev: { business: "low", financial: "low", competitive: "high", regulatory: "low",
                   concentration: "med", valuation: "med", macro: "med", management: "low" },
@@ -1832,6 +1870,375 @@
     };
     reader.readAsText(file);
   });
+
+  /* ================= auto-fill from SEC EDGAR + live price ================= */
+  const FETCH = { tickersCache: null, inFlight: null, seq: 0, cancelPending: null };
+
+  function fetchStatus(msg, isErr) {
+    const s = $("#fetch-status");
+    s.textContent = msg || "";
+    s.classList.toggle("err", !!isErr);
+    s.setAttribute("role", isErr ? "alert" : "status");
+  }
+
+  async function lookupCIK(ticker) {
+    if (!FETCH.tickersCache) {
+      try {
+        const c = JSON.parse(localStorage.getItem("sa-tickers-v1"));
+        if (c && c.map && Date.now() - c.t < 7 * 864e5) FETCH.tickersCache = c.map;
+      } catch (e) {}
+      if (!FETCH.tickersCache) {
+        const res = await fetch("https://www.sec.gov/files/company_tickers.json");
+        if (!res.ok) throw new Error("SEC ticker directory unavailable (" + res.status + ")");
+        const raw = await res.json();
+        const map = {};
+        Object.values(raw).forEach(r => { if (r && r.ticker) map[String(r.ticker).toUpperCase()] = { cik: r.cik_str, name: r.title }; });
+        FETCH.tickersCache = map;
+        try { localStorage.setItem("sa-tickers-v1", JSON.stringify({ t: Date.now(), map })); } catch (e) {}
+      }
+    }
+    return FETCH.tickersCache[ticker] || null;
+  }
+
+  // Latest annual (fiscal-year) values for the first tag that has usable data.
+  // instant: balance-sheet facts (no duration); anyPeriod: accept any filing period (for dei shares).
+  function annualSeries(facts, ns, tags, opts) {
+    const { unit = "USD", instant = false, anyPeriod = false } = opts || {};
+    for (const tag of tags) {
+      const t = facts[ns] && facts[ns][tag];
+      if (!t || !t.units) continue;
+      const unitKey = Object.keys(t.units).find(u => u === unit);
+      if (!unitKey) continue;
+      const rows = t.units[unitKey].filter(e => {
+        if (e == null || typeof e.val !== "number") return false;
+        if (anyPeriod) return true;
+        if (e.fp !== "FY" || !/^(10-K|20-F)(\/A)?$/.test(e.form || "")) return false; // full annual reports only (no 10-KT transition stubs)
+        if (!instant && e.start && (new Date(e.end) - new Date(e.start)) / 864e5 < 300) return false; // drop quarterly durations
+        return true;
+      });
+      if (!rows.length) continue;
+      const byEnd = {};
+      rows.forEach(e => { if (!byEnd[e.end] || (e.filed || "") > (byEnd[e.end].filed || "")) byEnd[e.end] = e; });
+      const sorted = Object.values(byEnd).sort((a, b) => (a.end < b.end ? -1 : 1));
+      if (sorted.length) return sorted;
+    }
+    return null;
+  }
+  const lastVal = s => (s && s.length ? s[s.length - 1].val : null);
+
+  const DAY = 864e5;
+  const near = (a, b, days) => !!(a && b) && Math.abs(new Date(a) - new Date(b)) <= days * DAY;
+  // Fiscal-year label safe for 52/53-week filers whose year-end straddles Jan 1
+  const fiscalLabel = end => String(new Date(new Date(end).getTime() - 175 * DAY).getUTCFullYear());
+
+  async function fetchFundamentals(cik) {
+    const res = await fetch("https://data.sec.gov/api/xbrl/companyfacts/CIK" + String(cik).padStart(10, "0") + ".json");
+    if (!res.ok) throw new Error("SEC EDGAR returned " + res.status);
+    const facts = ((await res.json()) || {}).facts || {};
+    if (!facts["us-gaap"] && facts["ifrs-full"]) {
+      throw new Error("this company reports under IFRS — the keyless route reads US-GAAP filings only; an Alpha Vantage key covers it");
+    }
+    const M = v => (v == null ? null : Math.round((v / 1e6) * 10) / 10);
+
+    // Revenue: evaluate every candidate tag, keep only the freshest cohort, take the LARGEST total.
+    // (Banks/insurers tag the small ASC-606 fee slice under RevenueFromContractWithCustomer…, while
+    // total revenue lives under Revenues — picking the biggest aligned total avoids the fee-slice trap.)
+    const REV_TAGS = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"];
+    const revCands = REV_TAGS.map(t => annualSeries(facts, "us-gaap", [t], {})).filter(Boolean);
+    const assetsAny = annualSeries(facts, "us-gaap", ["Assets"], { instant: true });
+
+    // Anchor everything to the most recent fiscal-year end seen across revenue and total assets,
+    // so a stale value from a deprecated/abandoned tag can never sit beside current-year figures.
+    let anchorEnd = null;
+    revCands.concat(assetsAny ? [assetsAny] : []).forEach(s => {
+      const e = s[s.length - 1].end;
+      if (!anchorEnd || e > anchorEnd) anchorEnd = e;
+    });
+    if (!anchorEnd) throw new Error("no usable financials in this company's filings");
+
+    const freshRev = revCands.filter(s => near(s[s.length - 1].end, anchorEnd, 100));
+    const rev = freshRev.length ? freshRev.reduce((a, b) => ((lastVal(a) || 0) >= (lastVal(b) || 0) ? a : b)) : null;
+
+    // Aligned lookup: first tag whose LATEST fact matches the anchor period; stale tags are skipped, never trusted.
+    const S = (tags, o) => {
+      for (const tag of tags) {
+        const s = annualSeries(facts, "us-gaap", [tag], o);
+        if (s && near(s[s.length - 1].end, anchorEnd, 100)) return s;
+      }
+      return null;
+    };
+
+    const ni = S(["NetIncomeLoss", "ProfitLoss"]);
+    const cogs = S(["CostOfGoodsAndServicesSold", "CostOfRevenue", "CostOfGoodsSold"]);
+    const opInc = S(["OperatingIncomeLoss"]);
+    const gross = S(["GrossProfit"]);
+    const da = S(["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet"]);
+    const interest = S(["InterestExpense", "InterestExpenseDebt", "InterestExpenseNonoperating"]);
+    const cash = S(["CashAndCashEquivalentsAtCarryingValue"], { instant: true });
+    const ca = S(["AssetsCurrent"], { instant: true });
+    const inv = S(["InventoryNet"], { instant: true });
+    const assets = S(["Assets"], { instant: true });
+    const cl = S(["LiabilitiesCurrent"], { instant: true });
+    const liab = S(["Liabilities"], { instant: true });
+    const ocf = S(["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]);
+    const capex = S(["PaymentsToAcquirePropertyPlantAndEquipment"]);
+    const sharesS = annualSeries(facts, "dei", ["EntityCommonStockSharesOutstanding"], { unit: "shares", anyPeriod: true });
+
+    if (!rev && !assets) throw new Error("no usable financials in this company's filings");
+
+    const revL = lastVal(rev), cogsL0 = lastVal(cogs), opIncL = lastVal(opInc);
+    // Prefer deriving gross from same-filing revenue − COGS; the optional GrossProfit tag is a fallback only
+    const grossL = (revL != null && cogsL0 != null) ? revL - cogsL0 : (gross ? lastVal(gross) : null);
+    const opexL = grossL != null && opIncL != null ? grossL - opIncL : null;
+    const cogsVal = cogsL0 != null ? cogsL0 : (revL != null && grossL != null ? revL - grossL : null);
+
+    // Debt without double counting:
+    //  - LongTermDebtNoncurrent excludes current maturities → add the current-debt aggregate
+    //  - LongTermDebt is the TOTAL incl. current maturities → add only short-term borrowings
+    const ltdN = S(["LongTermDebtNoncurrent"], { instant: true });
+    const ltdTotal = ltdN ? null : S(["LongTermDebt"], { instant: true });
+    const dCur = S(["DebtCurrent"], { instant: true }); // aggregate: current LTD + short-term borrowings
+    const ltdCur = S(["LongTermDebtCurrent"], { instant: true });
+    const stb = S(["ShortTermBorrowings", "CommercialPaper"], { instant: true });
+    let debtL = null;
+    if (ltdN) {
+      const cur = dCur ? lastVal(dCur) : ((ltdCur || stb) ? (ltdCur ? lastVal(ltdCur) : 0) + (stb ? lastVal(stb) : 0) : null);
+      debtL = lastVal(ltdN) + (cur || 0);
+    } else if (ltdTotal) {
+      debtL = lastVal(ltdTotal) + (stb ? lastVal(stb) : 0);
+    } else if (dCur || ltdCur || stb) {
+      debtL = dCur ? lastVal(dCur) : (ltdCur ? lastVal(ltdCur) : 0) + (stb ? lastVal(stb) : 0);
+    }
+
+    const fields = {
+      "l4.revenue": M(revL), "l4.cogs": M(cogsVal), "l4.opex": M(opexL),
+      "l4.da": M(lastVal(da)), "l4.interest": M(lastVal(interest)), "l4.netIncome": M(lastVal(ni)),
+      "l4.cash": M(lastVal(cash)), "l4.currentAssets": M(lastVal(ca)), "l4.inventory": M(lastVal(inv)),
+      "l4.totalAssets": M(lastVal(assets)), "l4.currentLiab": M(lastVal(cl)),
+      "l4.totalDebt": M(debtL), "l4.totalLiab": M(lastVal(liab)),
+      "l4.ocf": M(lastVal(ocf)), "l4.capex": M(lastVal(capex)),
+    };
+
+    // Growth history: pair net income to revenue by period END (not calendar year), label by fiscal year
+    const years = [];
+    if (rev) {
+      rev.slice(-5).forEach(e => {
+        const niE = (ni || []).find(x => x.end === e.end) || (ni || []).find(x => near(x.end, e.end, 15));
+        years.push({ label: fiscalLabel(e.end), revenue: M(e.val), ni: niE ? M(niE.val) : null });
+      });
+    }
+    const shares = sharesS ? Math.round((lastVal(sharesS) / 1e6) * 100) / 100 : null;
+    const fyLabel = rev ? "FY" + fiscalLabel(rev[rev.length - 1].end) + " 10-K" : "latest filings";
+    return { fields, years, shares, fyLabel };
+  }
+
+  async function fetchPrice(ticker) {
+    const target = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ticker) + "?range=1d&interval=1d";
+    const attempts = [
+      target,
+      "https://corsproxy.io/?url=" + encodeURIComponent(target),
+      "https://api.allorigins.win/raw?url=" + encodeURIComponent(target),
+    ];
+    for (const url of attempts) {
+      try {
+        const res = await fetch(url, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined });
+        if (!res.ok) continue;
+        const j = await res.json();
+        const meta = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
+        if (meta && typeof meta.regularMarketPrice === "number") return meta.regularMarketPrice;
+      } catch (e) { /* try next */ }
+    }
+    return null;
+  }
+
+  async function fetchViaEdgar(ticker) {
+    fetchStatus("Looking up " + ticker + " in SEC EDGAR…");
+    const ent = await lookupCIK(ticker);
+    if (!ent) return { notFound: true };
+    fetchStatus("Fetching " + ent.name + "'s SEC filings and a live price…");
+    const pricePromise = fetchPrice(ticker);
+    const f = await fetchFundamentals(ent.cik);
+    return { source: "SEC filings (" + f.fyLabel + ")", name: ent.name, price: await pricePromise,
+             fields: f.fields, years: f.years, shares: f.shares };
+  }
+
+  /* ----- Alpha Vantage (used automatically when an API key is saved) ----- */
+  function getAVKey() { try { return (localStorage.getItem("sa-avkey") || "").trim(); } catch (e) { return ""; } }
+
+  const AV_SECTOR_MAP = {
+    "TECHNOLOGY": "Technology", "LIFE SCIENCES": "Healthcare", "HEALTHCARE": "Healthcare",
+    "ENERGY": "Energy",
+    // "ENERGY & TRANSPORTATION" is deliberately unmapped: that SEC office also covers airlines,
+    // railroads and utilities, so guessing "Energy" would silently mislabel them
+    "FINANCIAL SERVICES": "Financials", "FINANCE": "Financials",
+    "CONSUMER CYCLICAL": "Consumer", "CONSUMER DEFENSIVE": "Consumer", "TRADE & SERVICES": "Consumer",
+    "INDUSTRIALS": "Industrials", "MANUFACTURING": "Industrials", "INDUSTRIAL APPLICATIONS AND SERVICES": "Industrials",
+    "UTILITIES": "Utilities", "BASIC MATERIALS": "Materials",
+    "REAL ESTATE": "Real Estate", "REAL ESTATE & CONSTRUCTION": "Real Estate",
+    "COMMUNICATION SERVICES": "Communications",
+  };
+
+  const avNum = s => { const n = parseFloat(s); return Number.isFinite(n) ? n : null; };
+
+  async function avCall(fn, ticker, key) {
+    const res = await fetch("https://www.alphavantage.co/query?function=" + fn +
+      "&symbol=" + encodeURIComponent(ticker) + "&apikey=" + encodeURIComponent(key));
+    if (!res.ok) throw new Error("Alpha Vantage returned " + res.status);
+    const j = await res.json();
+    if (j.Note || j.Information) throw new Error("rate limit reached — the free tier allows ~25 requests/day");
+    const em = j["Error Message"];
+    if (em) {
+      // the same shape covers both bad symbols and bad keys — say which
+      throw new Error(/apikey|api key/i.test(String(em)) ? "API key rejected — re-check the key you pasted" : "Alpha Vantage: " + String(em).slice(0, 90));
+    }
+    return j;
+  }
+
+  async function fetchViaAV(ticker, key) {
+    fetchStatus("Fetching " + ticker + " from Alpha Vantage…");
+    const [ov, quote, inc, bal, cf] = await Promise.all([
+      avCall("OVERVIEW", ticker, key),
+      avCall("GLOBAL_QUOTE", ticker, key),
+      avCall("INCOME_STATEMENT", ticker, key),
+      avCall("BALANCE_SHEET", ticker, key),
+      avCall("CASH_FLOW", ticker, key),
+    ]);
+    const i0 = (inc.annualReports || [])[0], b0 = (bal.annualReports || [])[0], c0 = (cf.annualReports || [])[0];
+    if (!i0 && !b0) throw new Error("no statement data for " + ticker);
+    const M = v => (v == null ? null : Math.round((v / 1e6) * 10) / 10);
+
+    const rev = avNum(i0 && i0.totalRevenue), cogs = avNum(i0 && i0.costOfRevenue), opInc = avNum(i0 && i0.operatingIncome);
+    const opex = (rev != null && cogs != null && opInc != null) ? (rev - cogs) - opInc : null;
+    let debt = b0 ? avNum(b0.shortLongTermDebtTotal) : null;
+    if (debt == null && b0) {
+      const st = avNum(b0.shortTermDebt), lt = avNum(b0.longTermDebt);
+      debt = (st != null || lt != null) ? (st || 0) + (lt || 0) : null;
+    }
+    const cap = avNum(c0 && c0.capitalExpenditures);
+
+    // AV returns the literal string "None" for missing fields — always parse FIRST, then fall back
+    const daVal = avNum(i0 && i0.depreciationAndAmortization) ?? avNum(c0 && c0.depreciationDepletionAndAmortization);
+    const cashVal = b0 ? (avNum(b0.cashAndCashEquivalentsAtCarryingValue) ?? avNum(b0.cashAndShortTermInvestments)) : null;
+    const fields = {
+      "l4.revenue": M(rev), "l4.cogs": M(cogs), "l4.opex": M(opex),
+      "l4.da": M(daVal), "l4.interest": M(avNum(i0 && i0.interestExpense)),
+      "l4.netIncome": M(avNum(i0 && i0.netIncome)),
+      "l4.cash": M(cashVal),
+      "l4.currentAssets": M(avNum(b0 && b0.totalCurrentAssets)), "l4.inventory": M(avNum(b0 && b0.inventory)),
+      "l4.totalAssets": M(avNum(b0 && b0.totalAssets)), "l4.currentLiab": M(avNum(b0 && b0.totalCurrentLiabilities)),
+      "l4.totalDebt": M(debt), "l4.totalLiab": M(avNum(b0 && b0.totalLiabilities)),
+      "l4.ocf": M(avNum(c0 && c0.operatingCashflow)), "l4.capex": M(cap != null ? Math.abs(cap) : null),
+    };
+
+    const years = (inc.annualReports || []).slice(0, 5).reverse()
+      .map(r => ({ label: (r.fiscalDateEnding || "").slice(0, 4), revenue: M(avNum(r.totalRevenue)), ni: M(avNum(r.netIncome)) }))
+      .filter(y => y.revenue != null);
+
+    let shares = avNum(ov && ov.SharesOutstanding);
+    if (shares == null && b0) shares = avNum(b0.commonStockSharesOutstanding);
+    const sectorKey = ov && ov.Sector ? String(ov.Sector).toUpperCase().trim() : "";
+
+    return {
+      source: "Alpha Vantage (FY" + ((i0 && i0.fiscalDateEnding) || "").slice(0, 4) + ")",
+      name: (ov && ov.Name) || ticker,
+      price: avNum(quote && quote["Global Quote"] && quote["Global Quote"]["05. price"]),
+      fields, years,
+      shares: shares != null ? Math.round((shares / 1e6) * 100) / 100 : null,
+      sector: AV_SECTOR_MAP[sectorKey] || null,
+      industry: (ov && ov.Industry) ? String(ov.Industry) : null,
+    };
+  }
+
+  async function autoFill(ticker, explicit) {
+    ticker = (ticker || "").trim().toUpperCase();
+    if (!ticker) { fetchStatus("Type a ticker first, then hit Fetch data.", true); return; }
+    if (FETCH.inFlight === ticker && !explicit) return;
+    const target = A; // the analysis this fetch belongs to — results apply ONLY if it's still current
+    const hasData = num(A.l4.revenue) != null || num(A.l4.totalAssets) != null;
+    // Auto-filled data for a different ticker may be replaced; hand-entered numbers never silently
+    const autoRefill = !!A.autoFilledFor && A.autoFilledFor !== ticker;
+    if (!explicit && hasData && !autoRefill) return;
+    const mySeq = ++FETCH.seq;
+    FETCH.inFlight = ticker;
+    try {
+      const key = getAVKey();
+      let r = null, avErr = null;
+      if (key) {
+        try { r = await fetchViaAV(ticker, key); } catch (e) { avErr = e; }
+      }
+      if (!r) {
+        if (avErr) fetchStatus("Alpha Vantage failed (" + avErr.message + ") — trying SEC EDGAR…");
+        r = await fetchViaEdgar(ticker);
+        if (r.notFound) {
+          fetchStatus(ticker + " isn't in SEC EDGAR's directory — the keyless route covers US-listed companies only." +
+            (key ? "" : " Tip: a free Alpha Vantage key (below) covers more tickers.") + " You can still enter the numbers manually.", true);
+          return;
+        }
+      }
+
+      // Stale results are discarded: a newer fetch started, or the user switched analyses meanwhile
+      if (mySeq !== FETCH.seq || target !== A) {
+        fetchStatus(ticker + "'s data arrived after things changed — discarded it rather than mixing companies.");
+        return;
+      }
+
+      // Fresh statement slate: a new company's fetch must never inherit another company's leftovers
+      A.l4 = {};
+      A.l6.years = [{}, {}, {}, {}, {}];
+      A.price = null;
+      A.shares = null;
+
+      Object.entries(r.fields).forEach(([path, v]) => { if (v != null) setPath(A, path, v); });
+      if (r.price != null) A.price = Math.round(r.price * 100) / 100;
+      if (r.shares != null) A.shares = r.shares;
+      if (!(A.company || "").trim() || explicit || (A.autoFilledFor && A.autoFilledFor !== ticker)) A.company = r.name;
+      if (r.sector && !A.l2.sector) A.l2.sector = r.sector;
+      if (r.industry && !(A.l2.industry || "").trim()) A.l2.industry = r.industry;
+      if (r.years && r.years.length >= 2) {
+        A.l6.years = Array.from({ length: 5 }, (_, i) => r.years[i] ? { label: r.years[i].label, revenue: r.years[i].revenue, ni: r.years[i].ni } : {});
+      }
+      A.autoFilledFor = ticker;
+      const c = compute(A);
+      if (c.revCagr != null && !A.l8.fcfGrowthTouched) {
+        A.l8.fcfGrowth = Math.max(2, Math.min(15, Math.round(c.revCagr * 100)));
+      }
+      syncInputs();
+      refreshSelect();
+      touch();
+      fetchStatus("✓ " + r.name + " — statements filled from " + r.source +
+        (r.price != null ? " · live price $" + A.price : " · couldn't reach a live price feed, type the price in") +
+        ". Ratios, growth, DCF and scores are computed below — the judgment layers (moat, management, risks, thesis) are still yours.");
+    } catch (e) {
+      fetchStatus("Couldn't auto-fill (" + ((e && e.message) || "network unreachable") + "). Enter the numbers manually — everything else still works.", true);
+    } finally {
+      if (FETCH.inFlight === ticker) FETCH.inFlight = null;
+    }
+  }
+
+  {
+    const tickerInput = $('[data-path="ticker"]');
+    let tickTimer = null, lastAuto = "";
+    tickerInput.addEventListener("input", () => {
+      clearTimeout(tickTimer);
+      const v = tickerInput.value.trim().toUpperCase();
+      if (!v) return;
+      tickTimer = setTimeout(() => {
+        if (v !== lastAuto) { lastAuto = v; autoFill(v, false); }
+      }, 900);
+    });
+    tickerInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") { clearTimeout(tickTimer); lastAuto = tickerInput.value.trim().toUpperCase(); autoFill(tickerInput.value, true); }
+    });
+    $("#btn-fetch").addEventListener("click", () => { clearTimeout(tickTimer); autoFill(A.ticker, true); });
+
+    FETCH.cancelPending = () => { clearTimeout(tickTimer); lastAuto = ""; };
+
+    const keyInput = $("#av-key");
+    keyInput.value = getAVKey();
+    keyInput.addEventListener("input", () => {
+      try { localStorage.setItem("sa-avkey", keyInput.value.trim()); } catch (e) {}
+    });
+  }
 
   /* ================= printable report ================= */
   function buildReport(d) {
