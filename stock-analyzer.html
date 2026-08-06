@@ -519,7 +519,7 @@
           <summary>Optional: data API key (more reliable auto-fill)</summary>
           <div class="key-body">
             <input type="text" id="av-key" placeholder="Alpha Vantage API key" autocomplete="off" spellcheck="false">
-            <span>Free key from <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener">alphavantage.co</a>. With a key, lookups use Alpha Vantage (price + full statements + sector, ~5 lookups/day on the free tier). Without one, auto-fill uses SEC EDGAR filings + a Yahoo price (US-listed companies). The key stays in your browser.</span>
+            <span>Free key from <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noopener">alphavantage.co</a>. With a key, lookups use Alpha Vantage (full statements + sector; ~6 different companies/day on the free tier, and repeat lookups are cached free for 24h). Without one, auto-fill uses SEC EDGAR filings. Price comes from Yahoo either way. The key stays in your browser.</span>
           </div>
         </details>
       </header>
@@ -1884,17 +1884,21 @@
   // Cross-origin GET with public CORS-proxy fallbacks. Only for PUBLIC urls (SEC, Yahoo) —
   // never for requests carrying the user's API key, which must not transit third parties.
   async function fetchJson(url, timeoutMs) {
+    const enc = encodeURIComponent(url);
     const attempts = [
-      url,
-      "https://corsproxy.io/?url=" + encodeURIComponent(url),
-      "https://api.allorigins.win/raw?url=" + encodeURIComponent(url),
+      { u: url },
+      { u: "https://corsproxy.io/?url=" + enc },
+      { u: "https://api.allorigins.win/raw?url=" + enc },
+      { u: "https://api.codetabs.com/v1/proxy?quest=" + enc },
+      { u: "https://api.allorigins.win/get?url=" + enc, unwrap: true },
     ];
     let lastErr = null;
-    for (const u of attempts) {
+    for (const a of attempts) {
       try {
-        const res = await fetch(u, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs || 20000) : undefined });
+        const res = await fetch(a.u, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs || 20000) : undefined });
         if (!res.ok) { lastErr = new Error("HTTP " + res.status); continue; }
-        return await res.json();
+        const j = await res.json();
+        return a.unwrap ? JSON.parse(j.contents) : j;
       } catch (e) { lastErr = e; }
     }
     throw new Error(lastErr && /^HTTP \d+$/.test(lastErr.message || "") ? lastErr.message : "network blocked — direct and proxy routes both failed");
@@ -2091,7 +2095,7 @@
       "&symbol=" + encodeURIComponent(ticker) + "&apikey=" + encodeURIComponent(key));
     if (!res.ok) throw new Error("Alpha Vantage returned " + res.status);
     const j = await res.json();
-    if (j.Note || j.Information) throw new Error("rate limit reached — the free tier allows ~25 requests/day");
+    if (j.Note || j.Information) throw new Error("rate limit reached — the free tier allows ~25 requests/day, resets daily");
     const em = j["Error Message"];
     if (em) {
       // the same shape covers both bad symbols and bad keys — say which
@@ -2102,9 +2106,9 @@
 
   async function fetchViaAV(ticker, key) {
     fetchStatus("Fetching " + ticker + " from Alpha Vantage…");
-    const [ov, quote, inc, bal, cf] = await Promise.all([
+    const pricePromise = fetchPrice(ticker); // Yahoo (with relays) — saves an AV request per lookup
+    const [ov, inc, bal, cf] = await Promise.all([
       avCall("OVERVIEW", ticker, key),
-      avCall("GLOBAL_QUOTE", ticker, key),
       avCall("INCOME_STATEMENT", ticker, key),
       avCall("BALANCE_SHEET", ticker, key),
       avCall("CASH_FLOW", ticker, key),
@@ -2147,12 +2151,32 @@
     return {
       source: "Alpha Vantage (FY" + ((i0 && i0.fiscalDateEnding) || "").slice(0, 4) + ")",
       name: (ov && ov.Name) || ticker,
-      price: avNum(quote && quote["Global Quote"] && quote["Global Quote"]["05. price"]),
+      price: await pricePromise,
       fields, years,
       shares: shares != null ? Math.round((shares / 1e6) * 100) / 100 : null,
       sector: AV_SECTOR_MAP[sectorKey] || null,
       industry: (ov && ov.Industry) ? String(ov.Industry) : null,
     };
+  }
+
+  // 24h per-ticker result cache: re-typing a ticker never burns API quota twice in a day.
+  // Explicit fetches (Enter / ⟳ button) always go live and refresh the cache.
+  function cacheGet(ticker, mode) {
+    try {
+      const c = JSON.parse(localStorage.getItem("sa-fetchcache-v1")) || {};
+      const e = c[ticker + ":" + mode];
+      if (e && Date.now() - e.t < 24 * 3600e3) return e.r;
+    } catch (e) {}
+    return null;
+  }
+  function cachePut(ticker, mode, r) {
+    try {
+      const c = JSON.parse(localStorage.getItem("sa-fetchcache-v1")) || {};
+      c[ticker + ":" + mode] = { t: Date.now(), r };
+      const keys = Object.keys(c);
+      if (keys.length > 20) { keys.sort((a, b) => c[a].t - c[b].t); delete c[keys[0]]; }
+      localStorage.setItem("sa-fetchcache-v1", JSON.stringify(c));
+    } catch (e) {}
   }
 
   async function autoFill(ticker, explicit) {
@@ -2169,8 +2193,10 @@
     let avErr = null;
     try {
       const key = getAVKey();
-      let r = null;
-      if (key) {
+      const mode = key ? "av" : "sec";
+      let r = null, fromCache = false;
+      if (!explicit) { r = cacheGet(ticker, mode); fromCache = !!r; }
+      if (!r && key) {
         try { r = await fetchViaAV(ticker, key); } catch (e) { avErr = e; }
       }
       if (!r) {
@@ -2182,6 +2208,7 @@
           return;
         }
       }
+      if (!fromCache) cachePut(ticker, mode, r);
 
       // Stale results are discarded: a newer fetch started, or the user switched analyses meanwhile
       if (mySeq !== FETCH.seq || target !== A) {
@@ -2213,7 +2240,8 @@
       refreshSelect();
       touch();
       fetchStatus("✓ " + r.name + " — statements filled from " + r.source +
-        (r.price != null ? " · live price $" + A.price : " · couldn't reach a live price feed, type the price in") +
+        (r.price != null ? " · price $" + A.price : " · couldn't reach a live price feed, type the price in") +
+        (fromCache ? " · reused this ticker's fetch from earlier today (hit ⟳ Fetch data for fresh numbers)" : "") +
         ". Ratios, growth, DCF and scores are computed below — the judgment layers (moat, management, risks, thesis) are still yours.");
     } catch (e) {
       const why = (avErr ? "Alpha Vantage: " + avErr.message + " · then SEC route: " : "") + ((e && e.message) || "network unreachable");
