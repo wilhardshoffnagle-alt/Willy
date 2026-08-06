@@ -162,6 +162,7 @@
       padding: 7px 12px;
     }
     .fetch-status.err { color: #ffd9d6; border-color: rgba(255,160,150,0.45); }
+    .fetch-status:empty { padding: 0; border: none; margin-top: 0; } /* stays in the a11y tree so live updates announce */
     .key-row { margin-top: 10px; font-size: 0.78rem; color: rgba(242,247,252,0.75); }
     .key-row summary { cursor: pointer; user-select: none; }
     .key-row .key-body { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-top: 8px; }
@@ -513,7 +514,7 @@
           <button type="button" id="btn-delete">Delete</button>
           <span id="save-tick"></span>
         </div>
-        <div class="fetch-status" id="fetch-status" hidden aria-live="polite"></div>
+        <div class="fetch-status" id="fetch-status" role="status" aria-live="polite"></div>
         <details class="key-row">
           <summary>Optional: data API key (more reliable auto-fill)</summary>
           <div class="key-body">
@@ -1020,7 +1021,7 @@
       l5: {},
       l6: { years: [{}, {}, {}, {}, {}], sources: {} },
       l7: { checks: {}, flags: {} },
-      l8: { fcfGrowth: 8, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: null },
+      l8: { fcfGrowth: 8, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: null, fcfGrowthTouched: false },
       l9: {},
       l10: { sev: {} },
       l11: { maxPos: 5 },
@@ -1506,6 +1507,7 @@
         else if (type === "num") v = inp.value === "" ? null : num(inp.value);
         else v = inp.value;
         setPath(A, path, v);
+        if (path === "l8.fcfGrowth") A.l8.fcfGrowthTouched = true; // a typed value is never auto-reseeded
         touch();
       });
     });
@@ -1694,6 +1696,7 @@
 
   function switchTo(id) {
     if (!store.analyses[id]) return;
+    if (FETCH.cancelPending) FETCH.cancelPending(); // a pending/typed fetch must not land in the new analysis
     store.currentId = id;
     A = store.analyses[id];
     syncInputs();
@@ -1804,7 +1807,7 @@
             { label: "2025", revenue: 3200, ni: 460 } ],
           tam: 45000, sources: { customers: true, prices: true, regions: true } },
     l7: { checks: { track: true, capital: true, insider: true, honesty: true }, flags: {}, reviewed: true },
-    l8: { fcfGrowth: 9, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: 24 },
+    l8: { fcfGrowth: 9, terminalGrowth: 2.5, discountRate: 10, mosTarget: 30, peerPE: 24, fcfGrowthTouched: true },
     l9: { trend: "up", ma50: "above", ma200: "above", rsi: 55 },
     l10: { sev: { business: "low", financial: "low", competitive: "high", regulatory: "low",
                   concentration: "med", valuation: "med", macro: "med", management: "low" },
@@ -1869,13 +1872,13 @@
   });
 
   /* ================= auto-fill from SEC EDGAR + live price ================= */
-  const FETCH = { tickersCache: null, inFlight: null };
+  const FETCH = { tickersCache: null, inFlight: null, seq: 0, cancelPending: null };
 
   function fetchStatus(msg, isErr) {
     const s = $("#fetch-status");
-    s.hidden = !msg;
     s.textContent = msg || "";
     s.classList.toggle("err", !!isErr);
+    s.setAttribute("role", isErr ? "alert" : "status");
   }
 
   async function lookupCIK(ticker) {
@@ -1909,7 +1912,7 @@
       const rows = t.units[unitKey].filter(e => {
         if (e == null || typeof e.val !== "number") return false;
         if (anyPeriod) return true;
-        if (e.fp !== "FY" || !/10-K|20-F/.test(e.form || "")) return false;
+        if (e.fp !== "FY" || !/^(10-K|20-F)(\/A)?$/.test(e.form || "")) return false; // full annual reports only (no 10-KT transition stubs)
         if (!instant && e.start && (new Date(e.end) - new Date(e.start)) / 864e5 < 300) return false; // drop quarterly durations
         return true;
       });
@@ -1923,14 +1926,48 @@
   }
   const lastVal = s => (s && s.length ? s[s.length - 1].val : null);
 
+  const DAY = 864e5;
+  const near = (a, b, days) => !!(a && b) && Math.abs(new Date(a) - new Date(b)) <= days * DAY;
+  // Fiscal-year label safe for 52/53-week filers whose year-end straddles Jan 1
+  const fiscalLabel = end => String(new Date(new Date(end).getTime() - 175 * DAY).getUTCFullYear());
+
   async function fetchFundamentals(cik) {
     const res = await fetch("https://data.sec.gov/api/xbrl/companyfacts/CIK" + String(cik).padStart(10, "0") + ".json");
     if (!res.ok) throw new Error("SEC EDGAR returned " + res.status);
     const facts = ((await res.json()) || {}).facts || {};
+    if (!facts["us-gaap"] && facts["ifrs-full"]) {
+      throw new Error("this company reports under IFRS — the keyless route reads US-GAAP filings only; an Alpha Vantage key covers it");
+    }
     const M = v => (v == null ? null : Math.round((v / 1e6) * 10) / 10);
-    const S = (tags, o) => annualSeries(facts, "us-gaap", tags, o);
 
-    const rev = S(["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"]);
+    // Revenue: evaluate every candidate tag, keep only the freshest cohort, take the LARGEST total.
+    // (Banks/insurers tag the small ASC-606 fee slice under RevenueFromContractWithCustomer…, while
+    // total revenue lives under Revenues — picking the biggest aligned total avoids the fee-slice trap.)
+    const REV_TAGS = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"];
+    const revCands = REV_TAGS.map(t => annualSeries(facts, "us-gaap", [t], {})).filter(Boolean);
+    const assetsAny = annualSeries(facts, "us-gaap", ["Assets"], { instant: true });
+
+    // Anchor everything to the most recent fiscal-year end seen across revenue and total assets,
+    // so a stale value from a deprecated/abandoned tag can never sit beside current-year figures.
+    let anchorEnd = null;
+    revCands.concat(assetsAny ? [assetsAny] : []).forEach(s => {
+      const e = s[s.length - 1].end;
+      if (!anchorEnd || e > anchorEnd) anchorEnd = e;
+    });
+    if (!anchorEnd) throw new Error("no usable financials in this company's filings");
+
+    const freshRev = revCands.filter(s => near(s[s.length - 1].end, anchorEnd, 100));
+    const rev = freshRev.length ? freshRev.reduce((a, b) => ((lastVal(a) || 0) >= (lastVal(b) || 0) ? a : b)) : null;
+
+    // Aligned lookup: first tag whose LATEST fact matches the anchor period; stale tags are skipped, never trusted.
+    const S = (tags, o) => {
+      for (const tag of tags) {
+        const s = annualSeries(facts, "us-gaap", [tag], o);
+        if (s && near(s[s.length - 1].end, anchorEnd, 100)) return s;
+      }
+      return null;
+    };
+
     const ni = S(["NetIncomeLoss", "ProfitLoss"]);
     const cogs = S(["CostOfGoodsAndServicesSold", "CostOfRevenue", "CostOfGoodsSold"]);
     const opInc = S(["OperatingIncomeLoss"]);
@@ -1943,19 +1980,35 @@
     const assets = S(["Assets"], { instant: true });
     const cl = S(["LiabilitiesCurrent"], { instant: true });
     const liab = S(["Liabilities"], { instant: true });
-    const ltd = S(["LongTermDebtNoncurrent", "LongTermDebt"], { instant: true });
-    const std = S(["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings"], { instant: true });
     const ocf = S(["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]);
     const capex = S(["PaymentsToAcquirePropertyPlantAndEquipment"]);
     const sharesS = annualSeries(facts, "dei", ["EntityCommonStockSharesOutstanding"], { unit: "shares", anyPeriod: true });
 
     if (!rev && !assets) throw new Error("no usable financials in this company's filings");
 
-    const revL = lastVal(rev), cogsL = lastVal(cogs), opIncL = lastVal(opInc);
-    const grossL = gross ? lastVal(gross) : (revL != null && cogsL != null ? revL - cogsL : null);
+    const revL = lastVal(rev), cogsL0 = lastVal(cogs), opIncL = lastVal(opInc);
+    // Prefer deriving gross from same-filing revenue − COGS; the optional GrossProfit tag is a fallback only
+    const grossL = (revL != null && cogsL0 != null) ? revL - cogsL0 : (gross ? lastVal(gross) : null);
     const opexL = grossL != null && opIncL != null ? grossL - opIncL : null;
-    const cogsVal = cogsL != null ? cogsL : (revL != null && grossL != null ? revL - grossL : null);
-    const debtL = (ltd || std) ? (lastVal(ltd) || 0) + (lastVal(std) || 0) : null;
+    const cogsVal = cogsL0 != null ? cogsL0 : (revL != null && grossL != null ? revL - grossL : null);
+
+    // Debt without double counting:
+    //  - LongTermDebtNoncurrent excludes current maturities → add the current-debt aggregate
+    //  - LongTermDebt is the TOTAL incl. current maturities → add only short-term borrowings
+    const ltdN = S(["LongTermDebtNoncurrent"], { instant: true });
+    const ltdTotal = ltdN ? null : S(["LongTermDebt"], { instant: true });
+    const dCur = S(["DebtCurrent"], { instant: true }); // aggregate: current LTD + short-term borrowings
+    const ltdCur = S(["LongTermDebtCurrent"], { instant: true });
+    const stb = S(["ShortTermBorrowings", "CommercialPaper"], { instant: true });
+    let debtL = null;
+    if (ltdN) {
+      const cur = dCur ? lastVal(dCur) : ((ltdCur || stb) ? (ltdCur ? lastVal(ltdCur) : 0) + (stb ? lastVal(stb) : 0) : null);
+      debtL = lastVal(ltdN) + (cur || 0);
+    } else if (ltdTotal) {
+      debtL = lastVal(ltdTotal) + (stb ? lastVal(stb) : 0);
+    } else if (dCur || ltdCur || stb) {
+      debtL = dCur ? lastVal(dCur) : (ltdCur ? lastVal(ltdCur) : 0) + (stb ? lastVal(stb) : 0);
+    }
 
     const fields = {
       "l4.revenue": M(revL), "l4.cogs": M(cogsVal), "l4.opex": M(opexL),
@@ -1966,17 +2019,16 @@
       "l4.ocf": M(lastVal(ocf)), "l4.capex": M(lastVal(capex)),
     };
 
+    // Growth history: pair net income to revenue by period END (not calendar year), label by fiscal year
     const years = [];
     if (rev) {
-      const niByYear = {};
-      (ni || []).forEach(e => { niByYear[e.end.slice(0, 4)] = e.val; });
       rev.slice(-5).forEach(e => {
-        const y = e.end.slice(0, 4);
-        years.push({ label: y, revenue: M(e.val), ni: M(niByYear[y] != null ? niByYear[y] : null) });
+        const niE = (ni || []).find(x => x.end === e.end) || (ni || []).find(x => near(x.end, e.end, 15));
+        years.push({ label: fiscalLabel(e.end), revenue: M(e.val), ni: niE ? M(niE.val) : null });
       });
     }
     const shares = sharesS ? Math.round((lastVal(sharesS) / 1e6) * 100) / 100 : null;
-    const fyLabel = rev ? "FY" + rev[rev.length - 1].end.slice(0, 4) + " 10-K" : "latest filings";
+    const fyLabel = rev ? "FY" + fiscalLabel(rev[rev.length - 1].end) + " 10-K" : "latest filings";
     return { fields, years, shares, fyLabel };
   }
 
@@ -2015,10 +2067,12 @@
 
   const AV_SECTOR_MAP = {
     "TECHNOLOGY": "Technology", "LIFE SCIENCES": "Healthcare", "HEALTHCARE": "Healthcare",
-    "ENERGY": "Energy", "ENERGY & TRANSPORTATION": "Energy",
+    "ENERGY": "Energy",
+    // "ENERGY & TRANSPORTATION" is deliberately unmapped: that SEC office also covers airlines,
+    // railroads and utilities, so guessing "Energy" would silently mislabel them
     "FINANCIAL SERVICES": "Financials", "FINANCE": "Financials",
     "CONSUMER CYCLICAL": "Consumer", "CONSUMER DEFENSIVE": "Consumer", "TRADE & SERVICES": "Consumer",
-    "INDUSTRIALS": "Industrials", "MANUFACTURING": "Industrials",
+    "INDUSTRIALS": "Industrials", "MANUFACTURING": "Industrials", "INDUSTRIAL APPLICATIONS AND SERVICES": "Industrials",
     "UTILITIES": "Utilities", "BASIC MATERIALS": "Materials",
     "REAL ESTATE": "Real Estate", "REAL ESTATE & CONSTRUCTION": "Real Estate",
     "COMMUNICATION SERVICES": "Communications",
@@ -2032,7 +2086,11 @@
     if (!res.ok) throw new Error("Alpha Vantage returned " + res.status);
     const j = await res.json();
     if (j.Note || j.Information) throw new Error("rate limit reached — the free tier allows ~25 requests/day");
-    if (j["Error Message"]) throw new Error("unknown symbol " + ticker);
+    const em = j["Error Message"];
+    if (em) {
+      // the same shape covers both bad symbols and bad keys — say which
+      throw new Error(/apikey|api key/i.test(String(em)) ? "API key rejected — re-check the key you pasted" : "Alpha Vantage: " + String(em).slice(0, 90));
+    }
     return j;
   }
 
@@ -2058,11 +2116,14 @@
     }
     const cap = avNum(c0 && c0.capitalExpenditures);
 
+    // AV returns the literal string "None" for missing fields — always parse FIRST, then fall back
+    const daVal = avNum(i0 && i0.depreciationAndAmortization) ?? avNum(c0 && c0.depreciationDepletionAndAmortization);
+    const cashVal = b0 ? (avNum(b0.cashAndCashEquivalentsAtCarryingValue) ?? avNum(b0.cashAndShortTermInvestments)) : null;
     const fields = {
       "l4.revenue": M(rev), "l4.cogs": M(cogs), "l4.opex": M(opex),
-      "l4.da": M(avNum(i0 && i0.depreciationAndAmortization)), "l4.interest": M(avNum(i0 && i0.interestExpense)),
+      "l4.da": M(daVal), "l4.interest": M(avNum(i0 && i0.interestExpense)),
       "l4.netIncome": M(avNum(i0 && i0.netIncome)),
-      "l4.cash": M(avNum(b0 && (b0.cashAndCashEquivalentsAtCarryingValue != null ? b0.cashAndCashEquivalentsAtCarryingValue : b0.cashAndShortTermInvestments))),
+      "l4.cash": M(cashVal),
       "l4.currentAssets": M(avNum(b0 && b0.totalCurrentAssets)), "l4.inventory": M(avNum(b0 && b0.inventory)),
       "l4.totalAssets": M(avNum(b0 && b0.totalAssets)), "l4.currentLiab": M(avNum(b0 && b0.totalCurrentLiabilities)),
       "l4.totalDebt": M(debt), "l4.totalLiab": M(avNum(b0 && b0.totalLiabilities)),
@@ -2091,9 +2152,13 @@
   async function autoFill(ticker, explicit) {
     ticker = (ticker || "").trim().toUpperCase();
     if (!ticker) { fetchStatus("Type a ticker first, then hit Fetch data.", true); return; }
-    if (FETCH.inFlight === ticker) return;
+    if (FETCH.inFlight === ticker && !explicit) return;
+    const target = A; // the analysis this fetch belongs to — results apply ONLY if it's still current
     const hasData = num(A.l4.revenue) != null || num(A.l4.totalAssets) != null;
-    if (!explicit && hasData) return; // never silently overwrite entered numbers
+    // Auto-filled data for a different ticker may be replaced; hand-entered numbers never silently
+    const autoRefill = !!A.autoFilledFor && A.autoFilledFor !== ticker;
+    if (!explicit && hasData && !autoRefill) return;
+    const mySeq = ++FETCH.seq;
     FETCH.inFlight = ticker;
     try {
       const key = getAVKey();
@@ -2111,17 +2176,30 @@
         }
       }
 
+      // Stale results are discarded: a newer fetch started, or the user switched analyses meanwhile
+      if (mySeq !== FETCH.seq || target !== A) {
+        fetchStatus(ticker + "'s data arrived after things changed — discarded it rather than mixing companies.");
+        return;
+      }
+
+      // Fresh statement slate: a new company's fetch must never inherit another company's leftovers
+      A.l4 = {};
+      A.l6.years = [{}, {}, {}, {}, {}];
+      A.price = null;
+      A.shares = null;
+
       Object.entries(r.fields).forEach(([path, v]) => { if (v != null) setPath(A, path, v); });
       if (r.price != null) A.price = Math.round(r.price * 100) / 100;
       if (r.shares != null) A.shares = r.shares;
-      if (!(A.company || "").trim() || explicit) A.company = r.name;
+      if (!(A.company || "").trim() || explicit || (A.autoFilledFor && A.autoFilledFor !== ticker)) A.company = r.name;
       if (r.sector && !A.l2.sector) A.l2.sector = r.sector;
       if (r.industry && !(A.l2.industry || "").trim()) A.l2.industry = r.industry;
       if (r.years && r.years.length >= 2) {
         A.l6.years = Array.from({ length: 5 }, (_, i) => r.years[i] ? { label: r.years[i].label, revenue: r.years[i].revenue, ni: r.years[i].ni } : {});
       }
+      A.autoFilledFor = ticker;
       const c = compute(A);
-      if (c.revCagr != null && num(A.l8.fcfGrowth) === 8) {
+      if (c.revCagr != null && !A.l8.fcfGrowthTouched) {
         A.l8.fcfGrowth = Math.max(2, Math.min(15, Math.round(c.revCagr * 100)));
       }
       syncInputs();
@@ -2133,7 +2211,7 @@
     } catch (e) {
       fetchStatus("Couldn't auto-fill (" + ((e && e.message) || "network unreachable") + "). Enter the numbers manually — everything else still works.", true);
     } finally {
-      FETCH.inFlight = null;
+      if (FETCH.inFlight === ticker) FETCH.inFlight = null;
     }
   }
 
@@ -2152,6 +2230,8 @@
       if (e.key === "Enter") { clearTimeout(tickTimer); lastAuto = tickerInput.value.trim().toUpperCase(); autoFill(tickerInput.value, true); }
     });
     $("#btn-fetch").addEventListener("click", () => { clearTimeout(tickTimer); autoFill(A.ticker, true); });
+
+    FETCH.cancelPending = () => { clearTimeout(tickTimer); lastAuto = ""; };
 
     const keyInput = $("#av-key");
     keyInput.value = getAVKey();
