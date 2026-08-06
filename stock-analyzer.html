@@ -1881,6 +1881,25 @@
     s.setAttribute("role", isErr ? "alert" : "status");
   }
 
+  // Cross-origin GET with public CORS-proxy fallbacks. Only for PUBLIC urls (SEC, Yahoo) —
+  // never for requests carrying the user's API key, which must not transit third parties.
+  async function fetchJson(url, timeoutMs) {
+    const attempts = [
+      url,
+      "https://corsproxy.io/?url=" + encodeURIComponent(url),
+      "https://api.allorigins.win/raw?url=" + encodeURIComponent(url),
+    ];
+    let lastErr = null;
+    for (const u of attempts) {
+      try {
+        const res = await fetch(u, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs || 20000) : undefined });
+        if (!res.ok) { lastErr = new Error("HTTP " + res.status); continue; }
+        return await res.json();
+      } catch (e) { lastErr = e; }
+    }
+    throw new Error(lastErr && /^HTTP \d+$/.test(lastErr.message || "") ? lastErr.message : "network blocked — direct and proxy routes both failed");
+  }
+
   async function lookupCIK(ticker) {
     if (!FETCH.tickersCache) {
       try {
@@ -1888,9 +1907,7 @@
         if (c && c.map && Date.now() - c.t < 7 * 864e5) FETCH.tickersCache = c.map;
       } catch (e) {}
       if (!FETCH.tickersCache) {
-        const res = await fetch("https://www.sec.gov/files/company_tickers.json");
-        if (!res.ok) throw new Error("SEC ticker directory unavailable (" + res.status + ")");
-        const raw = await res.json();
+        const raw = await fetchJson("https://www.sec.gov/files/company_tickers.json", 30000);
         const map = {};
         Object.values(raw).forEach(r => { if (r && r.ticker) map[String(r.ticker).toUpperCase()] = { cik: r.cik_str, name: r.title }; });
         FETCH.tickersCache = map;
@@ -1932,9 +1949,8 @@
   const fiscalLabel = end => String(new Date(new Date(end).getTime() - 175 * DAY).getUTCFullYear());
 
   async function fetchFundamentals(cik) {
-    const res = await fetch("https://data.sec.gov/api/xbrl/companyfacts/CIK" + String(cik).padStart(10, "0") + ".json");
-    if (!res.ok) throw new Error("SEC EDGAR returned " + res.status);
-    const facts = ((await res.json()) || {}).facts || {};
+    const body = await fetchJson("https://data.sec.gov/api/xbrl/companyfacts/CIK" + String(cik).padStart(10, "0") + ".json", 45000);
+    const facts = (body || {}).facts || {};
     if (!facts["us-gaap"] && facts["ifrs-full"]) {
       throw new Error("this company reports under IFRS — the keyless route reads US-GAAP filings only; an Alpha Vantage key covers it");
     }
@@ -2033,21 +2049,11 @@
   }
 
   async function fetchPrice(ticker) {
-    const target = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ticker) + "?range=1d&interval=1d";
-    const attempts = [
-      target,
-      "https://corsproxy.io/?url=" + encodeURIComponent(target),
-      "https://api.allorigins.win/raw?url=" + encodeURIComponent(target),
-    ];
-    for (const url of attempts) {
-      try {
-        const res = await fetch(url, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined });
-        if (!res.ok) continue;
-        const j = await res.json();
-        const meta = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
-        if (meta && typeof meta.regularMarketPrice === "number") return meta.regularMarketPrice;
-      } catch (e) { /* try next */ }
-    }
+    try {
+      const j = await fetchJson("https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ticker) + "?range=1d&interval=1d", 10000);
+      const meta = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
+      if (meta && typeof meta.regularMarketPrice === "number") return meta.regularMarketPrice;
+    } catch (e) { /* price is optional — the user can type it */ }
     return null;
   }
 
@@ -2160,9 +2166,10 @@
     if (!explicit && hasData && !autoRefill) return;
     const mySeq = ++FETCH.seq;
     FETCH.inFlight = ticker;
+    let avErr = null;
     try {
       const key = getAVKey();
-      let r = null, avErr = null;
+      let r = null;
       if (key) {
         try { r = await fetchViaAV(ticker, key); } catch (e) { avErr = e; }
       }
@@ -2209,7 +2216,8 @@
         (r.price != null ? " · live price $" + A.price : " · couldn't reach a live price feed, type the price in") +
         ". Ratios, growth, DCF and scores are computed below — the judgment layers (moat, management, risks, thesis) are still yours.");
     } catch (e) {
-      fetchStatus("Couldn't auto-fill (" + ((e && e.message) || "network unreachable") + "). Enter the numbers manually — everything else still works.", true);
+      const why = (avErr ? "Alpha Vantage: " + avErr.message + " · then SEC route: " : "") + ((e && e.message) || "network unreachable");
+      fetchStatus("Couldn't auto-fill (" + why + "). Enter the numbers manually — everything else still works.", true);
     } finally {
       if (FETCH.inFlight === ticker) FETCH.inFlight = null;
     }
